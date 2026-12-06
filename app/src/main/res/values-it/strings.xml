@@ -127,4 +127,22 @@
     <string name="swatch_auto">Automatica</string>
     <string name="am_fixed">Colore fisso: colore %1$d</string>
     <string name="tile_paused">In pausa oggi</string>
+    <string name="icons_choice">Tavolozza sulle icone delle app</string>
+    <string name="icons_keep">Come prima</string>
+    <string name="icons_on">Sempre attiva</string>
+    <string name="icons_off">Sempre disattivata</string>
+    <string name="icon_auto">Automatica</string>
+    <string name="icon_classic">Classica</string>
+    <string name="widget_desc">Immagine Bing di oggi con titolo e data</string>
+    <string name="widget_empty">Tocca «Avvia» in Bing Palette per caricare l\'immagine di oggi</string>
+    <string name="wp_mode">Tipo di sfondo</string>
+    <string name="wp_static">Normale</string>
+    <string name="wp_parallax">Parallasse (test)</string>
+    <string name="parallax_hint">La parallasse usa uno sfondo animato che si muove leggermente quando inclini il telefono. Tocca il pulsante una volta per impostarlo. Versione di prova: se la tavolozza colori smette di funzionare, torna a Normale.</string>
+    <string name="parallax_set">Imposta sfondo con parallasse</string>
+    <string name="parallax_name">Bing Palette parallasse</string>
+    <string name="parallax_strength">Intensità del movimento</string>
+    <string name="strength_low">Bassa</string>
+    <string name="strength_mid">Media</string>
+    <string name="strength_high">Alta</string>
 </resources>

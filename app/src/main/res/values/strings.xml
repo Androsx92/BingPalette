@@ -128,4 +128,22 @@
     <string name="swatch_auto">Auto-match</string>
     <string name="am_fixed">Fixed swatch: colour %1$d</string>
     <string name="tile_paused">Paused today</string>
+    <string name="icons_choice">Palette on app icons</string>
+    <string name="icons_keep">Keep as it was</string>
+    <string name="icons_on">Always on</string>
+    <string name="icons_off">Always off</string>
+    <string name="icon_auto">Auto</string>
+    <string name="icon_classic">Classic</string>
+    <string name="widget_desc">Today\'s Bing image with its title and date</string>
+    <string name="widget_empty">Tap Run in Bing Palette to load today\'s image</string>
+    <string name="wp_mode">Wallpaper type</string>
+    <string name="wp_static">Normal</string>
+    <string name="wp_parallax">Parallax (test)</string>
+    <string name="parallax_hint">Parallax uses a live wallpaper that moves gently when you tilt the phone. Tap the button once to set it. Test version: if the colour palette stops working, switch back to Normal.</string>
+    <string name="parallax_set">Set parallax wallpaper</string>
+    <string name="parallax_name">Bing Palette parallax</string>
+    <string name="parallax_strength">Motion strength</string>
+    <string name="strength_low">Low</string>
+    <string name="strength_mid">Medium</string>
+    <string name="strength_high">High</string>
 </resources>

@@ -253,8 +253,22 @@ class PaletteService : AccessibilityService() {
         }
         val file = File(cacheDir, "bing.jpg")
         file.writeBytes(bytes)
+        p.edit().putString("w_title", info.title).putString("w_copy", info.copyright)
+            .putString("w_date", info.date).apply()
+        BingWidget.refresh(this)
 
-        val flags = when (p.getInt("target", 0)) {
+        val target = p.getInt("target", 0)
+        if (p.getInt("wp_mode", 0) == 1) {
+            // Parallax: the live wallpaper on the home screen shows the new picture;
+            // the lock screen (if wanted) still gets a normal wallpaper.
+            ParallaxWallpaper.file(this).writeBytes(bytes)
+            ParallaxWallpaper.reload()
+            if (target != 1) FileInputStream(file).use { input ->
+                WallpaperManager.getInstance(this).setStream(input, null, true, WallpaperManager.FLAG_LOCK)
+            }
+            return
+        }
+        val flags = when (target) {
             1 -> WallpaperManager.FLAG_SYSTEM
             2 -> WallpaperManager.FLAG_LOCK
             else -> WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK
@@ -320,6 +334,8 @@ class PaletteService : AccessibilityService() {
         launches = 0
         scrollTries = 0
         matchDone = false
+        iconsBefore = null
+        iconsDone = false
         if (navigateOnly && diagMode) {
             // diagnostic: no messages, they would cover the swatches in the screenshot
         } else if (navigateOnly) {
@@ -403,6 +419,7 @@ class PaletteService : AccessibilityService() {
             val wantOn = round == 1
             when (palettePhase) {
                 0 -> {
+                    if (!wantOn && iconsBefore == null) iconsBefore = findIconsToggle(root)?.isChecked
                     setStatus(getString(if (wantOn) R.string.st_on else R.string.st_off))
                     val isOn = if (t.isCheckable) t.isChecked else !wantOn
                     if (isOn != wantOn) click(t)
@@ -412,6 +429,19 @@ class PaletteService : AccessibilityService() {
                 }
                 1 -> if (now - phaseAt > toggleWaitMs()) {
                     val mode = prefs().getInt("swatch_mode", if (prefs().getBoolean("automatch", true)) 1 else 0)
+                    if (wantOn && !iconsDone) {
+                        iconsDone = true
+                        val want = when (prefs().getInt("icons_mode", 0)) {
+                            1 -> true
+                            2 -> false
+                            else -> iconsBefore
+                        }
+                        val it2 = findIconsToggle(root)
+                        if (want != null && it2 != null && it2.isChecked != want && click(it2)) {
+                            phaseAt = now // give the page a moment, then continue
+                            return
+                        }
+                    }
                     if (wantOn && !matchDone && mode != 0) {
                         matchDone = true
                         palettePhase = 4 // waiting for the screenshot
@@ -650,9 +680,42 @@ class PaletteService : AccessibilityService() {
     }
 
     /** The "Colour palette" on/off switch = the top-most checkable node on the page. */
-    private fun findToggle(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+    private var iconsBefore: Boolean? = null
+    private var iconsDone = false
+    private val ICON_WORDS = listOf("icon", "symbol", "icone", "icona")
+
+    /** Text of a node and everything below it (to recognise which row a switch belongs to). */
+    private fun rowText(n: AccessibilityNodeInfo?, depth: Int = 0): String {
+        if (n == null || depth > 4) return ""
+        val sb = StringBuilder()
+        n.text?.let { sb.append(it).append(' ') }
+        for (i in 0 until n.childCount) sb.append(rowText(n.getChild(i), depth + 1))
+        return sb.toString()
+    }
+
+    /** The row of a switch: its parent (two levels up at most). */
+    private fun rowOf(n: AccessibilityNodeInfo): String {
+        val p1 = n.parent ?: return ""
+        val t = rowText(p1)
+        return if (t.isNotBlank()) t else rowText(p1.parent)
+    }
+
+    private fun isIconRow(t: String) = ICON_WORDS.any { t.lowercase().contains(it) }
+
+    /** The "Apply palette to app icons" switch, or null. */
+    private fun findIconsToggle(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
         val checkable = ArrayList<AccessibilityNodeInfo>()
         collectCheckable(root, checkable)
+        return checkable.firstOrNull { isIconRow(rowOf(it)) }
+    }
+
+    private fun findToggle(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        val all = ArrayList<AccessibilityNodeInfo>()
+        collectCheckable(root, all)
+        // 1st choice: the switch whose row says "Colour palette"
+        all.firstOrNull { sw -> val t = rowOf(sw); !isIconRow(t) && paletteRow.any { t.contains(it, ignoreCase = true) } }?.let { return it }
+        // otherwise: the topmost switch that is NOT the app-icons one
+        val checkable = all.filter { !isIconRow(rowOf(it)) }
         val rect = android.graphics.Rect()
         val top = checkable.minByOrNull { n -> n.getBoundsInScreen(rect); rect.top }
         if (top != null) return top

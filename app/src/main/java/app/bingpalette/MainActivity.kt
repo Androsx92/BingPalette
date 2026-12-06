@@ -606,25 +606,68 @@ class MainActivity : AppCompatActivity() {
             if (prefs.getBoolean("automatch", true)) 1 else 0
         )
 
-        // App icon: Light / Dark = enable one of the two launcher aliases
+        // App icon: 0 Auto, 1 Light, 2 Dark, 3 Classic = enable one launcher alias
+        if (!prefs.contains("icon_mode")) {
+            val m = if (prefs.getBoolean("icon_dark", false)) 2 else 0
+            prefs.edit().putInt("icon_mode", m).apply()
+        }
+        val iconIds = listOf(R.id.chipIconAuto, R.id.chipIconLight, R.id.chipIconDark, R.id.chipIconClassic)
         val iconGroup = findViewById<ChipGroup>(R.id.iconGroup)
-        iconGroup.check(if (prefs.getBoolean("icon_dark", false)) R.id.chipIconDark else R.id.chipIconLight)
+        iconGroup.check(iconIds[prefs.getInt("icon_mode", 0).coerceIn(0, 3)])
         iconGroup.setOnCheckedStateChangeListener { _, ids ->
-            val dark = ids.firstOrNull() == R.id.chipIconDark
-            if (dark == prefs.getBoolean("icon_dark", false)) return@setOnCheckedStateChangeListener
-            prefs.edit().putBoolean("icon_dark", dark).apply()
-            setLauncherIcon(dark)
+            val m = iconIds.indexOf(ids.firstOrNull())
+            if (m < 0 || m == prefs.getInt("icon_mode", 0)) return@setOnCheckedStateChangeListener
+            prefs.edit().putInt("icon_mode", m).apply()
+            setLauncherIcon(m)
+        }
+
+        bindChips(R.id.iconsGroup, "icons_mode", listOf(R.id.chipIconsKeep, R.id.chipIconsOn, R.id.chipIconsOff), 0)
+        bindChips(R.id.strengthGroup, "parallax_strength", listOf(R.id.chipStrLow, R.id.chipStrMid, R.id.chipStrHigh), 1)
+
+        // Wallpaper type: normal / parallax live wallpaper
+        val box = findViewById<View>(R.id.parallaxBox)
+        val wpIds = listOf(R.id.chipWpStatic, R.id.chipWpParallax)
+        val wpGroup = findViewById<ChipGroup>(R.id.wpModeGroup)
+        wpGroup.check(wpIds[prefs.getInt("wp_mode", 0).coerceIn(0, 1)])
+        box.visibility = if (prefs.getInt("wp_mode", 0) == 1) View.VISIBLE else View.GONE
+        wpGroup.setOnCheckedStateChangeListener { _, ids ->
+            val m = wpIds.indexOf(ids.firstOrNull()).coerceAtLeast(0)
+            prefs.edit().putInt("wp_mode", m).apply()
+            box.visibility = if (m == 1) View.VISIBLE else View.GONE
+        }
+        findViewById<MaterialButton>(R.id.parallaxButton).setOnClickListener {
+            // copy today's picture for the live wallpaper, then open Android's preview to set it
+            try {
+                val src = java.io.File(cacheDir, "bing.jpg")
+                if (src.exists()) src.copyTo(ParallaxWallpaper.file(this), overwrite = true)
+            } catch (_: Exception) {
+            }
+            try {
+                startActivity(
+                    Intent(android.app.WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER).putExtra(
+                        android.app.WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT,
+                        android.content.ComponentName(this, ParallaxWallpaper::class.java)
+                    )
+                )
+            } catch (e: Exception) {
+                startActivity(Intent(android.app.WallpaperManager.ACTION_LIVE_WALLPAPER_CHOOSER))
+            }
         }
     }
 
-    private fun setLauncherIcon(dark: Boolean) {
+    private val iconAliases = listOf("LauncherLight", "LauncherLightFixed", "LauncherDark", "LauncherClassic")
+
+    /** mode: 0 Auto, 1 Light, 2 Dark, 3 Classic. ".LauncherLight" is the Auto one (kept for older installs). */
+    private fun setLauncherIcon(mode: Int) {
         val pm = packageManager
-        val light = android.content.ComponentName(packageName, "app.bingpalette.LauncherLight")
-        val darkC = android.content.ComponentName(packageName, "app.bingpalette.LauncherDark")
-        val on = if (dark) darkC else light
-        val off = if (dark) light else darkC
+        val on = android.content.ComponentName(packageName, "app.bingpalette." + iconAliases[mode])
         pm.setComponentEnabledSetting(on, android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED, android.content.pm.PackageManager.DONT_KILL_APP)
-        pm.setComponentEnabledSetting(off, android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED, android.content.pm.PackageManager.DONT_KILL_APP)
+        iconAliases.forEachIndexed { i, n ->
+            if (i != mode) pm.setComponentEnabledSetting(
+                android.content.ComponentName(packageName, "app.bingpalette.$n"),
+                android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED, android.content.pm.PackageManager.DONT_KILL_APP
+            )
+        }
     }
 
     private fun updateTimeText() {

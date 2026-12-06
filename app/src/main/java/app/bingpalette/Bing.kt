@@ -11,7 +11,7 @@ object Bing {
     fun info(mkt: String): Info {
         val json = JSONObject(String(get("https://www.bing.com/HPImageArchive.aspx?format=js&idx=0&n=1&mkt=$mkt")))
         val img = json.getJSONArray("images").getJSONObject(0)
-        return Info(img.getString("urlbase"), img.optString("title"), img.optString("copyright"))
+        return Info(img.getString("urlbase"), img.optString("title"), img.optString("copyright"), img.optString("startdate"))
     }
 
     /** The last [n] images (newest first, max 8), Bing keeps about a week. */

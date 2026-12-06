@@ -127,4 +127,22 @@
     <string name="swatch_auto">Automatisch</string>
     <string name="am_fixed">Festes Farbmuster: Farbe %1$d</string>
     <string name="tile_paused">Heute pausiert</string>
+    <string name="icons_choice">Palette auf App-Symbolen</string>
+    <string name="icons_keep">Wie vorher</string>
+    <string name="icons_on">Immer an</string>
+    <string name="icons_off">Immer aus</string>
+    <string name="icon_auto">Automatisch</string>
+    <string name="icon_classic">Klassisch</string>
+    <string name="widget_desc">Heutiges Bing-Bild mit Titel und Datum</string>
+    <string name="widget_empty">In Bing Palette auf „Starten“ tippen, um das heutige Bild zu laden</string>
+    <string name="wp_mode">Art des Hintergrundbilds</string>
+    <string name="wp_static">Normal</string>
+    <string name="wp_parallax">Parallax (Test)</string>
+    <string name="parallax_hint">Parallax nutzt ein Live-Hintergrundbild, das sich beim Neigen des Telefons leicht bewegt. Tippe einmal auf die Schaltfläche, um es einzurichten. Testversion: Falls die Farbpalette nicht mehr funktioniert, wechsle zurück zu Normal.</string>
+    <string name="parallax_set">Parallax-Hintergrund einrichten</string>
+    <string name="parallax_name">Bing Palette Parallax</string>
+    <string name="parallax_strength">Bewegungsstärke</string>
+    <string name="strength_low">Gering</string>
+    <string name="strength_mid">Mittel</string>
+    <string name="strength_high">Stark</string>
 </resources>
