@@ -54,8 +54,8 @@ class ParallaxWallpaper : WallpaperService() {
 
         // 0 = low, 1 = medium, 2 = high
         private fun strength(): Float {
-            val s = applicationContext.getSharedPreferences(PaletteService.PREFS, Context.MODE_PRIVATE).getInt("parallax_strength", 1)
-            return floatArrayOf(0.04f, 0.07f, 0.11f)[s.coerceIn(0, 2)]
+            val s = applicationContext.getSharedPreferences(PaletteService.PREFS, Context.MODE_PRIVATE).getInt("parallax_strength", 0)
+            return floatArrayOf(0.012f, 0.02f, 0.03f)[s.coerceIn(0, 2)]
         }
 
         override fun onCreate(holder: SurfaceHolder) {
@@ -118,12 +118,12 @@ class ParallaxWallpaper : WallpaperService() {
             val gy = e.values[1] / 9.81f
             if (baseX.isNaN()) { baseX = gx; baseY = gy }
             // the "rest" position follows slowly, so the picture recentres when you hold the phone differently
-            baseX += (gx - baseX) * 0.01f
-            baseY += (gy - baseY) * 0.01f
-            val tx = (gx - baseX).coerceIn(-0.5f, 0.5f) * 2f
-            val ty = (gy - baseY).coerceIn(-0.5f, 0.5f) * 2f
-            tiltX += (tx - tiltX) * 0.15f
-            tiltY += (ty - tiltY) * 0.15f
+            baseX += (gx - baseX) * 0.02f
+            baseY += (gy - baseY) * 0.02f
+            val tx = (gx - baseX).coerceIn(-0.5f, 0.5f)
+            val ty = (gy - baseY).coerceIn(-0.5f, 0.5f)
+            tiltX += (tx - tiltX) * 0.06f
+            tiltY += (ty - tiltY) * 0.06f
             schedule()
         }
 
@@ -150,7 +150,7 @@ class ParallaxWallpaper : WallpaperService() {
                 val dh = b.height * scale
                 val spareX = (dw - w) / 2f
                 val spareY = (dh - h) / 2f
-                val px = ((pageOffset - 0.5f) * 0.6f + tiltX).coerceIn(-1f, 1f)
+                val px = ((pageOffset - 0.5f) * 0.3f + tiltX).coerceIn(-1f, 1f)
                 val py = (-tiltY).coerceIn(-1f, 1f)
                 val left = -spareX + px * spareX
                 val top = -spareY + py * spareY

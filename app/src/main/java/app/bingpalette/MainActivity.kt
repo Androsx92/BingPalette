@@ -622,7 +622,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         bindChips(R.id.iconsGroup, "icons_mode", listOf(R.id.chipIconsKeep, R.id.chipIconsOn, R.id.chipIconsOff), 0)
-        bindChips(R.id.strengthGroup, "parallax_strength", listOf(R.id.chipStrLow, R.id.chipStrMid, R.id.chipStrHigh), 1)
+        bindChips(R.id.strengthGroup, "parallax_strength", listOf(R.id.chipStrLow, R.id.chipStrMid, R.id.chipStrHigh), 0)
 
         // Wallpaper type: normal / parallax live wallpaper
         val box = findViewById<View>(R.id.parallaxBox)
