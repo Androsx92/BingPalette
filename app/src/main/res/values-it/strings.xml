@@ -145,4 +145,15 @@
     <string name="strength_low">Bassa</string>
     <string name="strength_mid">Media</string>
     <string name="strength_high">Alta</string>
+    <string name="appearance">Aspetto</string>
+    <string name="advanced">Avanzate</string>
+    <string name="backup_title">Backup e ripristino</string>
+    <string name="sub_wallpaper">Regione, schermata Home o blocco, parallasse</string>
+    <string name="sub_schedule">Orario, solo Wi-Fi, schermi del pieghevole</string>
+    <string name="sub_palette">Colore, icone delle app, quando eseguire</string>
+    <string name="sub_appearance">Icona dell\'app, copertura schermo, notifiche</string>
+    <string name="sub_advanced">Velocità, lingua, diagnosi</string>
+    <string name="sub_backup">Esporta e importa le impostazioni</string>
+    <string name="sub_log">Le ultime 10 esecuzioni</string>
+    <string name="back">Indietro</string>
 </resources>

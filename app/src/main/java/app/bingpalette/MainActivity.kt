@@ -156,6 +156,7 @@ class MainActivity : AppCompatActivity() {
         dotMain.setOnClickListener(openPalette)
         dotMainLabel.setOnClickListener(openPalette)
 
+        setupSubPages()
         findViewById<MaterialButton>(R.id.exportButton).setOnClickListener {
             exportLauncher.launch("BingPalette_settings.json")
         }
@@ -227,6 +228,46 @@ class MainActivity : AppCompatActivity() {
         val versionLabel = "Bing Palette v${info.versionName} · $buildDate"
         findViewById<TextView>(R.id.versionText).text = versionLabel
         findViewById<TextView>(R.id.infoVersion).text = versionLabel
+    }
+
+    // ---- Settings sub-pages
+    private val subPages = listOf(
+        R.id.rowWallpaper to (R.id.subWallpaper to R.string.wallpaper),
+        R.id.rowSchedule to (R.id.subSchedule to R.string.schedule),
+        R.id.rowPalette to (R.id.subPalette to R.string.colour_palette),
+        R.id.rowAppearance to (R.id.subAppearance to R.string.appearance),
+        R.id.rowAdvanced to (R.id.subAdvanced to R.string.advanced),
+        R.id.rowBackup to (R.id.subBackup to R.string.backup_title),
+        R.id.rowLog to (R.id.subLog to R.string.run_log),
+    )
+    private var subBack: androidx.activity.OnBackPressedCallback? = null
+
+    private fun setupSubPages() {
+        for ((row, page) in subPages) findViewById<View>(row).setOnClickListener { openSub(page.first, page.second) }
+        findViewById<View>(R.id.subBack).setOnClickListener { closeSub() }
+        val cb = object : androidx.activity.OnBackPressedCallback(false) {
+            override fun handleOnBackPressed() { closeSub() }
+        }
+        onBackPressedDispatcher.addCallback(this, cb)
+        subBack = cb
+    }
+
+    private fun openSub(page: Int, title: Int) {
+        findViewById<View>(R.id.settingsMenu).visibility = View.GONE
+        for ((_, pg) in subPages) findViewById<View>(pg.first).visibility = if (pg.first == page) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.subHeader).visibility = View.VISIBLE
+        findViewById<TextView>(R.id.subTitle).text = getString(title)
+        findViewById<View>(R.id.pageSettings).scrollTo(0, 0)
+        if (page == R.id.subLog) refreshLog()
+        subBack?.isEnabled = true
+    }
+
+    private fun closeSub() {
+        for ((_, pg) in subPages) findViewById<View>(pg.first).visibility = View.GONE
+        findViewById<View>(R.id.subHeader).visibility = View.GONE
+        findViewById<View>(R.id.settingsMenu).visibility = View.VISIBLE
+        findViewById<View>(R.id.pageSettings).scrollTo(0, 0)
+        subBack?.isEnabled = false
     }
 
     private fun refreshPause() {

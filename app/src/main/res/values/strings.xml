@@ -146,4 +146,15 @@
     <string name="strength_low">Low</string>
     <string name="strength_mid">Medium</string>
     <string name="strength_high">High</string>
+    <string name="appearance">Appearance</string>
+    <string name="advanced">Advanced</string>
+    <string name="backup_title">Backup &amp; restore</string>
+    <string name="sub_wallpaper">Region, home or lock screen, parallax</string>
+    <string name="sub_schedule">Daily time, Wi-Fi only, foldable screens</string>
+    <string name="sub_palette">Swatch, app icons, when to run</string>
+    <string name="sub_appearance">App icon, cover screen, notifications</string>
+    <string name="sub_advanced">Speed, language, diagnostic</string>
+    <string name="sub_backup">Export and import your settings</string>
+    <string name="sub_log">The last 10 runs</string>
+    <string name="back">Back</string>
 </resources>

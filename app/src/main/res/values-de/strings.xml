@@ -145,4 +145,15 @@
     <string name="strength_low">Gering</string>
     <string name="strength_mid">Mittel</string>
     <string name="strength_high">Stark</string>
+    <string name="appearance">Darstellung</string>
+    <string name="advanced">Erweitert</string>
+    <string name="backup_title">Sichern &amp; wiederherstellen</string>
+    <string name="sub_wallpaper">Region, Start- oder Sperrbildschirm, Parallax</string>
+    <string name="sub_schedule">Uhrzeit, nur WLAN, Bildschirme des Faltgeräts</string>
+    <string name="sub_palette">Farbmuster, App-Symbole, wann ausführen</string>
+    <string name="sub_appearance">App-Symbol, Abdeckung, Benachrichtigungen</string>
+    <string name="sub_advanced">Geschwindigkeit, Sprache, Diagnose</string>
+    <string name="sub_backup">Einstellungen exportieren und importieren</string>
+    <string name="sub_log">Die letzten 10 Läufe</string>
+    <string name="back">Zurück</string>
 </resources>
