@@ -156,4 +156,9 @@
     <string name="sub_backup">Esporta e importa le impostazioni</string>
     <string name="sub_log">Le ultime 10 esecuzioni</string>
     <string name="back">Indietro</string>
+    <string name="privacy_title">Privacy</string>
+    <string name="sub_privacy">Quali dati usa l\'app e perché</string>
+    <string name="about_title">Informazioni sull\'app</string>
+    <string name="sub_about">Versione, funzionamento, codice sorgente</string>
+    <string name="privacy_text">Bing Palette non raccoglie dati personali e non ha pubblicità, account o tracciamento.\n\n• Internet: solo per scaricare l\'immagine del giorno di Bing e la sua descrizione da bing.com.\n\n• Servizio di accessibilità: usato solo mentre è aperto Impostazioni > Sfondo e stile > Tavolozza colori, per toccare l\'interruttore della tavolozza, un colore e Applica. Non legge nulla nelle altre schermate.\n\n• Screenshot: solo della pagina Tavolozza colori, per leggere i colori per la scelta automatica. Vengono elaborati sul telefono e mai salvati, tranne quando avvii tu la diagnosi (salvata in Download/BingPalette).\n\n• Notifiche: mostrano il risultato di un\'esecuzione, nulla viene inviato.\n\n• Impostazioni e registro restano sul telefono. Un file di backup viene scritto solo dove scegli di salvarlo.\n\n• Le immagini scaricate vengono salvate in Pictures/BingPalette solo quando tocchi Scarica.</string>
 </resources>

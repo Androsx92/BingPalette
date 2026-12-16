@@ -157,4 +157,9 @@
     <string name="sub_backup">Export and import your settings</string>
     <string name="sub_log">The last 10 runs</string>
     <string name="back">Back</string>
+    <string name="privacy_title">Privacy policy</string>
+    <string name="sub_privacy">What data the app uses and why</string>
+    <string name="about_title">About this app</string>
+    <string name="sub_about">Version, how it works, source code</string>
+    <string name="privacy_text">Bing Palette collects no personal data and has no ads, accounts or tracking.\n\n• Internet: only to download the Bing image of the day and its description from bing.com.\n\n• Accessibility service: used only while Settings > Wallpaper and style > Colour palette is open, to tap the palette switch, a swatch and Apply. It reads nothing on other screens.\n\n• Screenshots: taken only of the Colour palette page, to read the swatch colours for auto-match. They are processed on your phone and never saved, except when you run the diagnostic yourself (saved to Download/BingPalette).\n\n• Notifications: show the result of a run, nothing is sent anywhere.\n\n• Settings and the run log stay on your phone. A backup file is only written where you choose to save it.\n\n• Downloaded images are saved to Pictures/BingPalette only when you tap Download.</string>
 </resources>

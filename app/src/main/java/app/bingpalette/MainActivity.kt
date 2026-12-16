@@ -200,12 +200,14 @@ class MainActivity : AppCompatActivity() {
         // Bottom navigation: Home / Settings
         val home = findViewById<View>(R.id.pageHome)
         val settings = findViewById<View>(R.id.pageSettings)
-        val infoPage = findViewById<View>(R.id.pageInfo)
         val nav = findViewById<BottomNavigationView>(R.id.bottomNav)
         nav.setOnItemSelectedListener { item ->
-            home.visibility = if (item.itemId == R.id.nav_home) View.VISIBLE else View.GONE
-            settings.visibility = if (item.itemId == R.id.nav_settings) View.VISIBLE else View.GONE
-            infoPage.visibility = if (item.itemId == R.id.nav_info) View.VISIBLE else View.GONE
+            val show = if (item.itemId == R.id.nav_settings) settings else home
+            val hide = if (show === settings) home else settings
+            if (show.visibility != View.VISIBLE) {
+                fadeThrough(hide, show)
+                if (show === settings) staggerTiles()
+            }
             true
         }
         findViewById<MaterialButton>(R.id.githubButton).setOnClickListener {
@@ -239,11 +241,72 @@ class MainActivity : AppCompatActivity() {
         R.id.rowAdvanced to (R.id.subAdvanced to R.string.advanced),
         R.id.rowBackup to (R.id.subBackup to R.string.backup_title),
         R.id.rowLog to (R.id.subLog to R.string.run_log),
+        R.id.rowPrivacy to (R.id.subPrivacy to R.string.privacy_title),
+        R.id.rowAbout to (R.id.subAbout to R.string.about_title),
     )
+    private val ease = android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f)
+
+    /** Material "fade through": the old page fades out, the new one fades and grows in. */
+    private fun fadeThrough(out: View, inn: View) {
+        out.animate().cancel(); inn.animate().cancel()
+        out.animate().alpha(0f).setDuration(90).withEndAction {
+            out.visibility = View.GONE
+            out.alpha = 1f
+            inn.alpha = 0f; inn.scaleX = 0.96f; inn.scaleY = 0.96f
+            inn.visibility = View.VISIBLE
+            inn.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(210).setInterpolator(ease).start()
+        }.start()
+    }
+
+    /** Settings tiles appear one after another. */
+    private fun staggerTiles() {
+        val d = resources.displayMetrics.density
+        val tiles = ArrayList<View>()
+        tiles.add(findViewById(R.id.statusCard))
+        fun collect(v: View) {
+            if (v.tag == "tile") { tiles.add(v); return }
+            if (v is android.view.ViewGroup) for (i in 0 until v.childCount) collect(v.getChildAt(i))
+        }
+        collect(findViewById(R.id.menuGroups))
+        tiles.forEachIndexed { i, t ->
+            t.animate().cancel()
+            t.alpha = 0f; t.translationY = 24 * d
+            t.animate().alpha(1f).translationY(0f).setStartDelay(60L + i * 30L).setDuration(300).setInterpolator(ease).start()
+        }
+    }
+
+    /** Tiles shrink a little while pressed. */
+    private fun pressEffect(row: View) {
+        val card = row.parent as? View ?: return
+        row.setOnTouchListener { _, e ->
+            when (e.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> card.animate().scaleX(0.97f).scaleY(0.97f).setDuration(120).start()
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL ->
+                    card.animate().scaleX(1f).scaleY(1f).setDuration(180).setInterpolator(ease).start()
+            }
+            false
+        }
+    }
+
+    /** Sub-page in from the right, menu out to the left (and the reverse when going back). */
+    private fun slide(out: View, inn: View, forward: Boolean) {
+        val w = findViewById<View>(R.id.pageSettings).width.toFloat().coerceAtLeast(1f) * 0.25f
+        out.animate().cancel(); inn.animate().cancel()
+        out.animate().alpha(0f).translationX(if (forward) -w else w).setDuration(150).withEndAction {
+            out.visibility = View.GONE; out.alpha = 1f; out.translationX = 0f
+            inn.alpha = 0f; inn.translationX = if (forward) w else -w
+            inn.visibility = View.VISIBLE
+            inn.animate().alpha(1f).translationX(0f).setDuration(250).setInterpolator(ease).start()
+        }.start()
+    }
     private var subBack: androidx.activity.OnBackPressedCallback? = null
 
     private fun setupSubPages() {
-        for ((row, page) in subPages) findViewById<View>(row).setOnClickListener { openSub(page.first, page.second) }
+        for ((row, page) in subPages) {
+            val r = findViewById<View>(row)
+            r.setOnClickListener { openSub(page.first, page.second) }
+            pressEffect(r)
+        }
         findViewById<View>(R.id.subBack).setOnClickListener { closeSub() }
         val cb = object : androidx.activity.OnBackPressedCallback(false) {
             override fun handleOnBackPressed() { closeSub() }
@@ -253,21 +316,39 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openSub(page: Int, title: Int) {
-        findViewById<View>(R.id.settingsMenu).visibility = View.GONE
-        for ((_, pg) in subPages) findViewById<View>(pg.first).visibility = if (pg.first == page) View.VISIBLE else View.GONE
-        findViewById<View>(R.id.subHeader).visibility = View.VISIBLE
+        val menu = findViewById<View>(R.id.settingsMenu)
+        val target = findViewById<View>(page)
+        for ((_, pg) in subPages) if (pg.first != page) findViewById<View>(pg.first).visibility = View.GONE
         findViewById<TextView>(R.id.subTitle).text = getString(title)
+        slide(findViewById(R.id.settingsTitle), findViewById(R.id.subHeader), true)
+        slide(menu, target, true)
         findViewById<View>(R.id.pageSettings).scrollTo(0, 0)
         if (page == R.id.subLog) refreshLog()
         subBack?.isEnabled = true
     }
 
     private fun closeSub() {
-        for ((_, pg) in subPages) findViewById<View>(pg.first).visibility = View.GONE
-        findViewById<View>(R.id.subHeader).visibility = View.GONE
-        findViewById<View>(R.id.settingsMenu).visibility = View.VISIBLE
+        val open = subPages.map { findViewById<View>(it.second.first) }.firstOrNull { it.visibility == View.VISIBLE }
+        val menu = findViewById<View>(R.id.settingsMenu)
+        slide(findViewById(R.id.subHeader), findViewById(R.id.settingsTitle), false)
+        if (open != null) slide(open, menu, false) else menu.visibility = View.VISIBLE
         findViewById<View>(R.id.pageSettings).scrollTo(0, 0)
         subBack?.isEnabled = false
+    }
+
+    private fun themeColor(attr: Int): Int {
+        val tv = android.util.TypedValue()
+        theme.resolveAttribute(attr, tv, true)
+        return tv.data
+    }
+
+    private fun tintStatusCard(ready: Boolean) {
+        val card = findViewById<com.google.android.material.card.MaterialCardView>(R.id.statusCard)
+        val bg = themeColor(if (ready) com.google.android.material.R.attr.colorPrimaryContainer else com.google.android.material.R.attr.colorErrorContainer)
+        val fg = themeColor(if (ready) com.google.android.material.R.attr.colorOnPrimaryContainer else com.google.android.material.R.attr.colorOnErrorContainer)
+        card.setCardBackgroundColor(bg)
+        findViewById<TextView>(R.id.statusTitle).setTextColor(fg)
+        findViewById<TextView>(R.id.statusText).setTextColor(fg)
     }
 
     private fun refreshPause() {
@@ -310,6 +391,7 @@ class MainActivity : AppCompatActivity() {
         }
         findViewById<View>(R.id.setupCard).visibility =
             if (PaletteService.instance == null) View.VISIBLE else View.GONE
+        tintStatusCard(PaletteService.instance != null)
         refreshLog()
         loadPreview()
     }
