@@ -420,7 +420,7 @@ class PaletteService : AccessibilityService() {
             when (palettePhase) {
                 0 -> {
                     if (!wantOn && iconsBefore == null) iconsBefore = findIconsToggle(root)?.isChecked
-                    setStatus(getString(if (wantOn) R.string.st_on else R.string.st_off))
+                    setStatus(getString(if (wantOn) R.string.st_on else R.string.st_off), if (wantOn) 3 else 1)
                     val isOn = if (t.isCheckable) t.isChecked else !wantOn
                     if (isOn != wantOn) click(t)
                     palettePhase = 1
@@ -450,7 +450,7 @@ class PaletteService : AccessibilityService() {
                     }
                     val apply = find(root, applyLabels)
                     if (apply != null) {
-                        setStatus(getString(R.string.st_apply, round + 1))
+                        setStatus(getString(R.string.st_apply, round + 1), if (round == 0) 2 else 4)
                         click(apply)
                         applyPresses++
                         palettePhase = 2
@@ -481,7 +481,7 @@ class PaletteService : AccessibilityService() {
             if (round == 0) {
                 round = 1
                 palettePhase = 0
-                setStatus(getString(R.string.st_reopen))
+                setStatus(getString(R.string.st_reopen), 3)
             } else {
                 finish(R.string.ok_palette)
                 return
@@ -502,70 +502,142 @@ class PaletteService : AccessibilityService() {
     private var cover: FrameLayout? = null
     private var coverStatus: TextView? = null
 
-    /** Full-screen cover (today's image + status card) drawn over Settings while we tap it. */
+    private var coverStep: TextView? = null
+    private var coverFill: View? = null
+    private val COVER_STEPS = 4
+
+    /** Full-screen cover: today's photo with a glass card (light or dark like the system), drawn over Settings while we tap it. */
     private fun showCover() {
         if (cover != null || !prefs().getBoolean("cover", true)) return
         try {
             val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
             val d = resources.displayMetrics.density
-            val frame = FrameLayout(this)
-            frame.setBackgroundColor(Color.parseColor("#101418"))
+            fun dp(v: Int) = (v * d).toInt()
+            val dark = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+                android.content.res.Configuration.UI_MODE_NIGHT_YES
+            val fg = if (dark) Color.WHITE else Color.parseColor("#1C1B1F")
+            val fg2 = if (dark) Color.parseColor("#CCFFFFFF") else Color.parseColor("#B31C1B1F")
+            val accent = Color.parseColor("#E9A25F")
 
+            val frame = FrameLayout(this)
+            frame.setBackgroundColor(Color.BLACK)
+
+            // photo, slowly zooming in
             val img = ImageView(this)
             img.scaleType = ImageView.ScaleType.CENTER_CROP
+            var bmp: android.graphics.Bitmap? = null
             try {
-                val f = File(cacheDir, "bing.jpg")
                 val o = BitmapFactory.Options().apply { inSampleSize = 2 }
-                BitmapFactory.decodeFile(f.path, o)?.let { img.setImageBitmap(it) }
+                bmp = BitmapFactory.decodeFile(File(cacheDir, "bing.jpg").path, o)
+                bmp?.let { img.setImageBitmap(it) }
             } catch (e: Exception) {
                 Log.e(TAG, "cover image", e)
             }
             frame.addView(img, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            img.animate().scaleX(1.08f).scaleY(1.08f).setDuration(30000).setInterpolator(android.view.animation.LinearInterpolator()).start()
 
+            // soft fade at the bottom
             val scrim = View(this)
-            scrim.setBackgroundColor(Color.parseColor("#66000000"))
-            frame.addView(scrim, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            scrim.background = GradientDrawable(
+                GradientDrawable.Orientation.BOTTOM_TOP,
+                intArrayOf(if (dark) Color.parseColor("#D9000000") else Color.parseColor("#80000000"), Color.TRANSPARENT)
+            )
+            frame.addView(scrim, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, resources.displayMetrics.heightPixels * 3 / 5, Gravity.BOTTOM))
 
+            // glass card
             val card = LinearLayout(this)
             card.orientation = LinearLayout.VERTICAL
-            card.gravity = Gravity.CENTER_HORIZONTAL
-            val pad = (24 * d).toInt()
-            card.setPadding(pad, pad, pad, pad)
+            card.setPadding(dp(24), dp(24), dp(24), dp(20))
             card.background = GradientDrawable().apply {
-                setColor(Color.parseColor("#F5000000"))
-                cornerRadius = 28 * d
+                setColor(if (dark) Color.parseColor("#B8161210") else Color.parseColor("#E6FBF8F5"))
+                cornerRadius = 32 * d
+                setStroke(dp(1), if (dark) Color.parseColor("#2EFFFFFF") else Color.parseColor("#66FFFFFF"))
             }
 
+            val head = LinearLayout(this)
+            head.orientation = LinearLayout.HORIZONTAL
+            head.gravity = Gravity.CENTER_VERTICAL
+            val icon = ImageView(this)
+            icon.setImageDrawable(packageManager.getApplicationIcon(packageName))
+            head.addView(icon, LinearLayout.LayoutParams(dp(48), dp(48)))
+            val texts = LinearLayout(this)
+            texts.orientation = LinearLayout.VERTICAL
             val title = TextView(this)
             title.text = getString(R.string.cover_title)
-            title.setTextColor(Color.WHITE)
-            title.textSize = 20f
-            card.addView(title)
-
+            title.setTextColor(fg)
+            title.textSize = 19f
+            title.typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+            texts.addView(title)
             val status = TextView(this)
             status.text = getString(R.string.wp_set)
-            status.setTextColor(Color.parseColor("#DDFFFFFF"))
+            status.setTextColor(fg2)
             status.textSize = 15f
-            status.gravity = Gravity.CENTER
-            val sp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            sp.topMargin = (8 * d).toInt()
-            card.addView(status, sp)
+            texts.addView(status)
+            val tp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            tp.marginStart = dp(16)
+            head.addView(texts, tp)
+            card.addView(head)
 
-            val bar = ProgressBar(this)
-            val bp = LinearLayout.LayoutParams((40 * d).toInt(), (40 * d).toInt())
-            bp.topMargin = (16 * d).toInt()
-            card.addView(bar, bp)
+            // progress bar (fills step by step)
+            val track = FrameLayout(this)
+            track.background = GradientDrawable().apply {
+                setColor(if (dark) Color.parseColor("#33FFFFFF") else Color.parseColor("#1F000000")); cornerRadius = 3 * d
+            }
+            val fill = View(this)
+            fill.background = GradientDrawable().apply { setColor(accent); cornerRadius = 3 * d }
+            fill.pivotX = 0f
+            fill.scaleX = 0.04f
+            track.addView(fill, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            val trp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(6))
+            trp.topMargin = dp(20)
+            card.addView(track, trp)
 
-            val cancel = Button(this)
+            // step text + photo colours
+            val row = LinearLayout(this)
+            row.orientation = LinearLayout.HORIZONTAL
+            row.gravity = Gravity.CENTER_VERTICAL
+            val step = TextView(this)
+            step.setTextColor(fg2)
+            step.textSize = 13f
+            row.addView(step, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            val dots = ArrayList<Int>()
+            bmp?.let { b ->
+                val pal = androidx.palette.graphics.Palette.from(b).generate()
+                listOf(pal.vibrantSwatch, pal.mutedSwatch, pal.lightMutedSwatch, pal.darkMutedSwatch, pal.darkVibrantSwatch)
+                    .filterNotNull().map { it.rgb }.distinct().take(4).forEach { dots.add(it) }
+            }
+            for (c in dots) {
+                val dot = View(this)
+                dot.background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL; setColor(c)
+                    setStroke(dp(1), if (dark) Color.parseColor("#59FFFFFF") else Color.parseColor("#33000000"))
+                }
+                val dlp = LinearLayout.LayoutParams(dp(20), dp(20))
+                dlp.marginStart = dp(8)
+                row.addView(dot, dlp)
+            }
+            val rp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            rp.topMargin = dp(10)
+            card.addView(row, rp)
+
+            // Cancel (tonal pill, right)
+            val cancel = TextView(this)
             cancel.text = getString(R.string.cancel)
+            cancel.setTextColor(fg)
+            cancel.textSize = 15f
+            cancel.typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+            cancel.setPadding(dp(20), dp(10), dp(20), dp(10))
+            cancel.background = GradientDrawable().apply {
+                setColor(if (dark) Color.parseColor("#2EFFFFFF") else Color.parseColor("#14000000")); cornerRadius = 24 * d
+            }
             cancel.setOnClickListener { finish(R.string.cancelled) }
             val cp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            cp.topMargin = (12 * d).toInt()
+            cp.topMargin = dp(16)
+            cp.gravity = Gravity.END
             card.addView(cancel, cp)
 
-            val lp = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER)
-            lp.leftMargin = (32 * d).toInt()
-            lp.rightMargin = (32 * d).toInt()
+            val lp = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM)
+            lp.leftMargin = dp(16); lp.rightMargin = dp(16); lp.bottomMargin = dp(56)
             frame.addView(card, lp)
 
             val wlp = WindowManager.LayoutParams(
@@ -575,31 +647,61 @@ class PaletteService : AccessibilityService() {
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                     WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-                PixelFormat.OPAQUE
+                PixelFormat.TRANSLUCENT
             )
             wlp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            frame.alpha = 0f
+            card.translationY = 40 * d
             wm.addView(frame, wlp)
+            frame.animate().alpha(1f).setDuration(250).start()
+            card.animate().translationY(0f).setDuration(350).setInterpolator(android.view.animation.DecelerateInterpolator()).start()
             cover = frame
             coverStatus = status
+            coverStep = step
+            coverFill = fill
+            setStep(1)
         } catch (e: Exception) {
             Log.e(TAG, "cover failed", e)
             cover = null
         }
     }
 
-    private fun setStatus(msg: String) {
-        main.post { coverStatus?.text = msg }
+    /** Status line changes with a soft fade. */
+    private fun setStatus(msg: String, step: Int = 0) {
+        main.post {
+            val st = coverStatus ?: return@post
+            if (st.text != msg) {
+                st.animate().cancel()
+                st.animate().alpha(0f).setDuration(120).withEndAction {
+                    st.text = msg
+                    st.animate().alpha(1f).setDuration(180).start()
+                }.start()
+            }
+            if (step > 0) setStep(step)
+        }
     }
 
-    private fun hideCover() {
+    private fun setStep(step: Int) {
+        coverStep?.text = getString(R.string.cover_step, step, COVER_STEPS)
+        coverFill?.animate()?.scaleX(step.toFloat() / COVER_STEPS)?.setDuration(450)
+            ?.setInterpolator(android.view.animation.DecelerateInterpolator())?.start()
+    }
+
+    /** Removes the cover; with a delay it first lets the home screen appear, then fades out. */
+    private fun hideCover(delayMs: Long = 0) {
         val c = cover ?: return
         cover = null
         coverStatus = null
-        try {
-            (getSystemService(Context.WINDOW_SERVICE) as WindowManager).removeView(c)
-        } catch (e: Exception) {
-            Log.e(TAG, "hide cover", e)
+        coverStep = null
+        coverFill = null
+        val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        fun remove() {
+            try { wm.removeView(c) } catch (e: Exception) { Log.e(TAG, "hide cover", e) }
         }
+        if (delayMs <= 0) { remove(); return }
+        main.postDelayed({
+            c.animate().alpha(0f).setDuration(300).withEndAction { remove() }.start()
+        }, delayMs)
     }
 
     private fun finish(msgRes: Int) {
@@ -610,17 +712,17 @@ class PaletteService : AccessibilityService() {
             paletteRetried = true
             logRun(getString(R.string.retrying_suffix, message), false)
             main.removeCallbacks(tick)
-            hideCover()
             performGlobalAction(GLOBAL_ACTION_HOME)
+            hideCover(700)
             toast(getString(R.string.palette_retry_toast))
             main.postDelayed({ beginPalette() }, 2000)
             return
         }
         running = false
         navigateOnly = false
-        hideCover()
         main.removeCallbacks(tick)
         performGlobalAction(GLOBAL_ACTION_HOME)
+        hideCover(700) // the home screen appears first, then the cover fades out
         val ok = msgRes == R.string.ok_palette
         if (msgRes == R.string.cancelled) toast(message) else report(message, ok)
     }
@@ -801,28 +903,58 @@ class PaletteService : AccessibilityService() {
         }
         val target = ColorUtil.mainColourOf(File(cacheDir, "bing.jpg"))
         if (target == null) { skip("no wallpaper colour"); return }
-        // The cover would be in the screenshot: hide it for a moment
-        cover?.visibility = View.INVISIBLE
-        main.postDelayed({
-            diagScreenshot { bmp ->
-                cover?.visibility = View.VISIBLE
-                if (bmp == null) { skip("no screenshot"); return@diagScreenshot }
+        windowShot(root) { bmp, ox, oy ->
+                if (bmp == null) { skip("no screenshot"); return@windowShot }
                 var best = -1
                 var bestScore = Double.MAX_VALUE
                 var bestTop = 0
                 swatches.forEachIndexed { i, n ->
                     val r = android.graphics.Rect()
                     n.getBoundsInScreen(r)
+                    r.offset(-ox, -oy)
                     val st = ColorUtil.stripes(bmp, r.left, r.top, r.right, r.bottom)
                     val sc = ColorUtil.score(st, target)
                     if (sc < bestScore) { bestScore = sc; best = i; bestTop = st[0] }
                 }
-                if (best < 0 || !click(swatches[best])) { skip("tap failed"); return@diagScreenshot }
+                if (best < 0 || !click(swatches[best])) { skip("tap failed"); return@windowShot }
                 logRun(getString(R.string.am_picked, best + 1, ColorUtil.hex(bestTop), ColorUtil.hex(target)), true)
                 palettePhase = 1
                 phaseAt = SystemClock.uptimeMillis() // wait again, then press Apply
-            }
-        }, 300)
+        }
+    }
+
+    /**
+     * Screenshot of the Settings window only (Android 14+), so the cover can stay on screen.
+     * Older Android: hide the cover for a moment and capture the whole screen.
+     * The callback gets the bitmap and the window's offset on screen.
+     */
+    private fun windowShot(root: AccessibilityNodeInfo, cb: (android.graphics.Bitmap?, Int, Int) -> Unit) {
+        fun fallback() {
+            cover?.visibility = View.INVISIBLE
+            main.postDelayed({
+                diagScreenshot { b ->
+                    cover?.visibility = View.VISIBLE
+                    cb(b, 0, 0)
+                }
+            }, 300)
+        }
+        if (Build.VERSION.SDK_INT < 34) { fallback(); return }
+        try {
+            val wr = android.graphics.Rect()
+            root.window?.getBoundsInScreen(wr)
+            takeScreenshotOfWindow(root.windowId, mainExecutor, object : TakeScreenshotCallback {
+                override fun onSuccess(r: ScreenshotResult) {
+                    val hb = r.hardwareBuffer
+                    val b = android.graphics.Bitmap.wrapHardwareBuffer(hb, r.colorSpace)
+                        ?.copy(android.graphics.Bitmap.Config.ARGB_8888, false)
+                    hb.close()
+                    if (b == null) fallback() else cb(b, wr.left, wr.top)
+                }
+                override fun onFailure(code: Int) { fallback() }
+            })
+        } catch (e: Exception) {
+            fallback()
+        }
     }
 
     // ---------------------------------------------------------------- diagnostic (auto-match research)
