@@ -191,7 +191,7 @@ class PaletteService : AccessibilityService() {
             return
         }
         running = true
-        if (!retry) paletteRetried = false
+        if (!retry) { paletteRetried = false; basicFailedRun = false }
         lastAttemptAt = SystemClock.elapsedRealtime()
         runState = screenState()
         toast(getString(if (runState == "inner") R.string.start_inner else R.string.start_cover))
@@ -274,7 +274,26 @@ class PaletteService : AccessibilityService() {
             else -> WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK
         }
         FileInputStream(file).use { input ->
-            WallpaperManager.getInstance(this).setStream(input, null, true, flags)
+            WallpaperManager.getInstance(this).setStream(input, coverCrop(file), true, flags)
+        }
+    }
+
+    /** On the narrow cover screen: which part of the (wide) photo to show. Null = system default (centre). */
+    private fun coverCrop(file: File): android.graphics.Rect? {
+        if (runState != "cover") return null
+        val pos = prefs().getInt("cover_pos", 1)
+        if (pos == 1) return null
+        return try {
+            val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.path, o)
+            val b = (getSystemService(Context.WINDOW_SERVICE) as WindowManager).currentWindowMetrics.bounds
+            val aspect = b.width().toFloat() / b.height()
+            val cropW = (o.outHeight * aspect).toInt()
+            if (cropW >= o.outWidth) return null
+            val x0 = if (pos == 0) 0 else o.outWidth - cropW
+            android.graphics.Rect(x0, 0, x0 + cropW, o.outHeight)
+        } catch (e: Exception) {
+            null
         }
     }
 
@@ -866,7 +885,7 @@ class PaletteService : AccessibilityService() {
     private var matchDone = false
 
     /** The tappable Wallpaper-colour swatches ("Colour 1" ... "Colour 4"), left to right. */
-    private fun findSwatches(root: AccessibilityNodeInfo): List<AccessibilityNodeInfo> {
+    private fun findSwatches(root: AccessibilityNodeInfo, max: Int = 4): List<AccessibilityNodeInfo> {
         val pagers = ArrayList<AccessibilityNodeInfo>()
         fun walk(n: AccessibilityNodeInfo, depth: Int) {
             if (depth > 40) return
@@ -882,7 +901,88 @@ class PaletteService : AccessibilityService() {
             c.getBoundsInScreen(r)
             if (c.isClickable && r.width() > 0 && r.height() > r.width() && r.left >= 0 && r.right <= screenW) out.add(c)
         }
-        return out.sortedBy { n -> android.graphics.Rect().also { n.getBoundsInScreen(it) }.left }.take(4)
+        return out.sortedBy { n -> android.graphics.Rect().also { n.getBoundsInScreen(it) }.left }.take(max)
+    }
+
+    /** The two tabs "Wallpaper colours" / "Basic colours", left to right. */
+    private fun findTabs(root: AccessibilityNodeInfo): List<AccessibilityNodeInfo> {
+        val out = ArrayList<AccessibilityNodeInfo>()
+        fun walk(n: AccessibilityNodeInfo, depth: Int) {
+            if (depth > 40 || out.isNotEmpty()) return
+            if (n.className?.toString()?.contains("HorizontalScrollView") == true) {
+                val kids = ArrayList<AccessibilityNodeInfo>()
+                for (i in 0 until n.childCount) n.getChild(i)?.let { c ->
+                    // tabs sit inside a container or directly in the scroll view
+                    if (c.isClickable) kids.add(c) else for (k in 0 until c.childCount) c.getChild(k)?.let { if (it.isClickable) kids.add(it) }
+                }
+                if (kids.size >= 2) out.addAll(kids.sortedBy { k -> android.graphics.Rect().also { k.getBoundsInScreen(it) }.left })
+                return
+            }
+            for (i in 0 until n.childCount) n.getChild(i)?.let { walk(it, depth + 1) }
+        }
+        walk(root, 0)
+        return out
+    }
+
+    private data class Pick(val idx: Int, val score: Double, val top: Int)
+    private var basicFailedRun = false
+
+    private fun bestOf(bmp: android.graphics.Bitmap, ox: Int, oy: Int, list: List<AccessibilityNodeInfo>, target: Int): Pick {
+        var best = Pick(-1, Double.MAX_VALUE, 0)
+        list.forEachIndexed { i, n ->
+            val r = android.graphics.Rect()
+            n.getBoundsInScreen(r)
+            r.offset(-ox, -oy)
+            val st = ColorUtil.stripes(bmp, r.left, r.top, r.right, r.bottom)
+            val sc = ColorUtil.score(st, target)
+            if (sc < best.score) best = Pick(i, sc, st[0])
+        }
+        return best
+    }
+
+    private fun matchDoneNow() {
+        palettePhase = 1
+        phaseAt = SystemClock.uptimeMillis() // wait again, then press Apply
+    }
+
+    /** Compare with the Basic colours tab (cover screen: only one tab visible at a time). */
+    private fun tryBasicTab(wall: Pick, target: Int) {
+        fun backToWall() {
+            val r = rootInActiveWindow
+            val tabs = r?.let { findTabs(it) } ?: emptyList()
+            if (tabs.size >= 2) click(tabs[0])
+            main.postDelayed({
+                val r2 = rootInActiveWindow
+                val sw = r2?.let { findSwatches(it) } ?: emptyList()
+                if (wall.idx in sw.indices && click(sw[wall.idx]))
+                    logRun(getString(R.string.am_picked, wall.idx + 1, ColorUtil.hex(wall.top), ColorUtil.hex(target)), true)
+                else logRun(getString(R.string.am_skipped, "tap failed"), false)
+                matchDoneNow()
+            }, 1000)
+        }
+        val root = rootInActiveWindow
+        val tabs = root?.let { findTabs(it) } ?: emptyList()
+        if (tabs.size < 2 || !click(tabs[1])) { backToWall(); return }
+        main.postDelayed({
+            val r3 = rootInActiveWindow
+            if (r3 == null || findToggle(r3) == null) {
+                // the page jumped away: start the palette step again, this time without Basic colours
+                basicFailedRun = true
+                logRun(getString(R.string.am_skipped, "Basic colours tab"), false)
+                beginPalette()
+                return@postDelayed
+            }
+            val basic = findSwatches(r3)
+            if (basic.isEmpty()) { backToWall(); return@postDelayed }
+            windowShot(r3) { bmp, ox, oy ->
+                if (bmp == null) { backToWall(); return@windowShot }
+                val b = bestOf(bmp, ox, oy, basic, target)
+                if (b.idx >= 0 && b.score < wall.score && click(basic[b.idx])) {
+                    logRun(getString(R.string.am_picked_basic, b.idx + 1, ColorUtil.hex(b.top), ColorUtil.hex(target)), true)
+                    matchDoneNow()
+                } else backToWall()
+            }
+        }, 1200)
     }
 
     private fun autoMatch(root: AccessibilityNodeInfo, mode: Int) {
@@ -903,23 +1003,27 @@ class PaletteService : AccessibilityService() {
         }
         val target = ColorUtil.mainColourOf(File(cacheDir, "bing.jpg"))
         if (target == null) { skip("no wallpaper colour"); return }
+        val all = findSwatches(root, 8)
+        val useBasic = prefs().getBoolean("basic_colours", true) && !basicFailedRun
         windowShot(root) { bmp, ox, oy ->
-                if (bmp == null) { skip("no screenshot"); return@windowShot }
-                var best = -1
-                var bestScore = Double.MAX_VALUE
-                var bestTop = 0
-                swatches.forEachIndexed { i, n ->
-                    val r = android.graphics.Rect()
-                    n.getBoundsInScreen(r)
-                    r.offset(-ox, -oy)
-                    val st = ColorUtil.stripes(bmp, r.left, r.top, r.right, r.bottom)
-                    val sc = ColorUtil.score(st, target)
-                    if (sc < bestScore) { bestScore = sc; best = i; bestTop = st[0] }
+            if (bmp == null) { skip("no screenshot"); return@windowShot }
+            val wallList = all.take(4)
+            val wall = bestOf(bmp, ox, oy, wallList, target)
+            if (wall.idx < 0) { skip("no swatches found"); return@windowShot }
+            if (useBasic && all.size >= 8) {
+                // inner screen: both rows are visible at once
+                val basicList = all.subList(4, all.size)
+                val b = bestOf(bmp, ox, oy, basicList, target)
+                if (b.idx >= 0 && b.score < wall.score && click(basicList[b.idx])) {
+                    logRun(getString(R.string.am_picked_basic, b.idx + 1, ColorUtil.hex(b.top), ColorUtil.hex(target)), true)
+                    matchDoneNow(); return@windowShot
                 }
-                if (best < 0 || !click(swatches[best])) { skip("tap failed"); return@windowShot }
-                logRun(getString(R.string.am_picked, best + 1, ColorUtil.hex(bestTop), ColorUtil.hex(target)), true)
-                palettePhase = 1
-                phaseAt = SystemClock.uptimeMillis() // wait again, then press Apply
+            } else if (useBasic) {
+                tryBasicTab(wall, target); return@windowShot
+            }
+            if (!click(wallList[wall.idx])) { skip("tap failed"); return@windowShot }
+            logRun(getString(R.string.am_picked, wall.idx + 1, ColorUtil.hex(wall.top), ColorUtil.hex(target)), true)
+            matchDoneNow()
         }
     }
 

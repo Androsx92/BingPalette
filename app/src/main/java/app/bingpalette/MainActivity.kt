@@ -157,6 +157,17 @@ class MainActivity : AppCompatActivity() {
         dotMainLabel.setOnClickListener(openPalette)
 
         setupSubPages()
+        bindChips(R.id.coverPosGroup, "cover_pos", listOf(R.id.chipPosLeft, R.id.chipPosCenter, R.id.chipPosRight), 1)
+        val basicSwitch = findViewById<MaterialSwitch>(R.id.basicSwitch)
+        basicSwitch.isChecked = prefs.getBoolean("basic_colours", true)
+        basicSwitch.setOnCheckedChangeListener { _, on -> prefs.edit().putBoolean("basic_colours", on).apply() }
+        findViewById<View>(R.id.updateCheckButton).setOnClickListener { checkForUpdate(true) }
+        findViewById<View>(R.id.guideButton).setOnClickListener { showGuide() }
+        // first start: setup guide (existing users already have settings, so they skip it)
+        if (!prefs.contains("onboarded")) {
+            if (prefs.contains("log") || prefs.contains("last_inner") || prefs.contains("last_cover")) prefs.edit().putBoolean("onboarded", true).apply()
+            else findViewById<View>(android.R.id.content).post { showGuide() }
+        }
         findViewById<MaterialButton>(R.id.exportButton).setOnClickListener {
             exportLauncher.launch("BingPalette_settings.json")
         }
@@ -379,6 +390,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        guideBuild?.invoke() // refresh the "service is on" line
+        checkForUpdate(false)
         refreshPause()
         if (PaletteService.instance != null) {
             statusTitle.text = getString(R.string.ready)
@@ -398,11 +411,230 @@ class MainActivity : AppCompatActivity() {
 
     private fun refreshLog() {
         val lines = (prefs.getString("log", "") ?: "").split("\n").filter { it.isNotBlank() }
-        findViewById<TextView>(R.id.logText).text = if (lines.isEmpty()) getString(R.string.no_runs) else lines.joinToString("\n") { l ->
+        val head = findViewById<TextView>(R.id.logText)
+        val list = findViewById<LinearLayout>(R.id.logList)
+        list.removeAllViews()
+        head.visibility = if (lines.isEmpty()) View.VISIBLE else View.GONE
+        head.text = getString(R.string.no_runs)
+        val d = resources.displayMetrics.density
+        for (l in lines) {
             val f = l.split("|", limit = 4)
-            if (f.size < 4) l else "${if (f[2] == "1") "✓" else "✗"} ${f[0]} · ${f[1]} · ${f[3]}"
+            val ok = f.size >= 4 && f[2] == "1"
+            val row = LinearLayout(this)
+            row.orientation = LinearLayout.VERTICAL
+            row.setPadding(0, (10 * d).toInt(), 0, (10 * d).toInt())
+            val tv = android.util.TypedValue()
+            theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true)
+            row.setBackgroundResource(tv.resourceId)
+            val top = TextView(this)
+            top.text = if (f.size < 4) "" else "${if (ok) "✓" else "✗"}  ${f[0]} · ${f[1]}"
+            top.setTextColor(themeColor(if (ok) androidx.appcompat.R.attr.colorPrimary else androidx.appcompat.R.attr.colorError))
+            top.textSize = 13f
+            val msg = TextView(this)
+            msg.text = if (f.size < 4) l else f[3]
+            msg.setTextColor(themeColor(com.google.android.material.R.attr.colorOnSurface))
+            msg.textSize = 15f
+            msg.maxLines = 1
+            msg.ellipsize = android.text.TextUtils.TruncateAt.END
+            row.addView(top)
+            row.addView(msg)
+            // tap = show the whole entry
+            row.setOnClickListener {
+                val open = msg.maxLines == 1
+                msg.maxLines = if (open) Int.MAX_VALUE else 1
+                msg.ellipsize = if (open) null else android.text.TextUtils.TruncateAt.END
+            }
+            list.addView(row)
         }
     }
+
+    // ---------------------------------------------------------------- update check (GitHub releases)
+
+    private fun newer(a: String, b: String): Boolean {
+        val x = a.trimStart('v', 'V').split(".").map { it.filter(Char::isDigit).toIntOrNull() ?: 0 }
+        val y = b.trimStart('v', 'V').split(".").map { it.filter(Char::isDigit).toIntOrNull() ?: 0 }
+        for (k in 0 until maxOf(x.size, y.size)) {
+            val p = x.getOrElse(k) { 0 }; val q = y.getOrElse(k) { 0 }
+            if (p != q) return p > q
+        }
+        return false
+    }
+
+    private fun checkForUpdate(manual: Boolean) {
+        val now = System.currentTimeMillis()
+        if (!manual && now - prefs.getLong("upd_last", 0) < 12 * 3600 * 1000L) return
+        prefs.edit().putLong("upd_last", now).apply()
+        val current = try { packageManager.getPackageInfo(packageName, 0).versionName ?: "0" } catch (e: Exception) { "0" }
+        Thread {
+            try {
+                val c = java.net.URL("https://api.github.com/repos/Androsx92/BingPalette/releases/latest").openConnection() as java.net.HttpURLConnection
+                c.setRequestProperty("User-Agent", "BingPalette")
+                c.setRequestProperty("Accept", "application/vnd.github+json")
+                c.connectTimeout = 10000; c.readTimeout = 10000
+                val json = org.json.JSONObject(c.inputStream.bufferedReader().readText())
+                val tag = json.getString("tag_name")
+                var url = json.optString("html_url")
+                val assets = json.optJSONArray("assets")
+                if (assets != null) for (k in 0 until assets.length()) {
+                    val a = assets.getJSONObject(k)
+                    if (a.optString("name").endsWith(".apk")) { url = a.optString("browser_download_url"); break }
+                }
+                runOnUiThread {
+                    if (isDestroyed) return@runOnUiThread
+                    val card = findViewById<View>(R.id.updateCard)
+                    if (newer(tag, current) && (manual || prefs.getString("upd_skip", "") != tag)) {
+                        findViewById<TextView>(R.id.updateText).text = getString(R.string.upd_text, tag.trimStart('v', 'V'), current)
+                        findViewById<View>(R.id.updateDownload).setOnClickListener {
+                            try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } catch (e: Exception) {
+                                Toast.makeText(this, getString(R.string.no_browser), Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                        findViewById<View>(R.id.updateLater).setOnClickListener {
+                            prefs.edit().putString("upd_skip", tag).apply()
+                            card.visibility = View.GONE
+                        }
+                        card.visibility = View.VISIBLE
+                        if (manual) findViewById<BottomNavigationView>(R.id.bottomNav).selectedItemId = R.id.nav_home
+                    } else {
+                        card.visibility = View.GONE
+                        if (manual) Toast.makeText(this, getString(R.string.upd_latest), Toast.LENGTH_SHORT).show()
+                    }
+                }
+            } catch (e: Exception) {
+                if (manual) runOnUiThread { Toast.makeText(this, getString(R.string.upd_failed), Toast.LENGTH_SHORT).show() }
+            }
+        }.start()
+    }
+
+    // ---------------------------------------------------------------- first-start setup guide
+
+    private var guide: View? = null
+    private var guidePage = 0
+    private var guideBuild: (() -> Unit)? = null
+
+    private fun showGuide() {
+        if (guide != null) return
+        val d = resources.displayMetrics.density
+        fun dp(v: Int) = (v * d).toInt()
+        val host = findViewById<android.view.ViewGroup>(android.R.id.content)
+        val frame = FrameLayout(this)
+        frame.setBackgroundColor(themeColor(com.google.android.material.R.attr.colorSurface))
+        frame.isClickable = true
+        val col = LinearLayout(this)
+        col.orientation = LinearLayout.VERTICAL
+        col.gravity = Gravity.CENTER_HORIZONTAL
+        col.setPadding(dp(32), dp(48), dp(32), dp(32))
+        frame.addView(col, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+        val skip = MaterialButton(this, null, androidx.appcompat.R.attr.borderlessButtonStyle)
+        skip.text = getString(R.string.ob_skip)
+        val skp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        skp.gravity = Gravity.END
+        col.addView(skip, skp)
+
+        val content = LinearLayout(this)
+        content.orientation = LinearLayout.VERTICAL
+        content.gravity = Gravity.CENTER
+        col.addView(content, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        val dots = LinearLayout(this)
+        dots.gravity = Gravity.CENTER
+        col.addView(dots, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        val nav = LinearLayout(this)
+        nav.orientation = LinearLayout.HORIZONTAL
+        val back = MaterialButton(this, null, androidx.appcompat.R.attr.borderlessButtonStyle)
+        back.text = getString(R.string.ob_back)
+        val next = MaterialButton(this)
+        nav.addView(back, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        nav.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        nav.addView(next, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        val np = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        np.topMargin = dp(16)
+        col.addView(nav, np)
+
+        fun close() {
+            prefs.edit().putBoolean("onboarded", true).apply()
+            guide = null
+            guideBuild = null
+            frame.animate().alpha(0f).setDuration(250).withEndAction { host.removeView(frame) }.start()
+        }
+        skip.setOnClickListener { close() }
+
+        fun build() {
+            content.removeAllViews()
+            val icon = ImageView(this)
+            icon.setImageDrawable(packageManager.getApplicationIcon(packageName))
+            content.addView(icon, LinearLayout.LayoutParams(dp(96), dp(96)))
+            val title = TextView(this)
+            title.textSize = 26f
+            title.gravity = Gravity.CENTER
+            title.setTextColor(themeColor(com.google.android.material.R.attr.colorOnSurface))
+            val tp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            tp.topMargin = dp(24)
+            content.addView(title, tp)
+            val text = TextView(this)
+            text.textSize = 16f
+            text.gravity = Gravity.CENTER
+            text.setTextColor(themeColor(com.google.android.material.R.attr.colorOnSurfaceVariant))
+            val xp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            xp.topMargin = dp(12)
+            content.addView(text, xp)
+            val bp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            bp.topMargin = dp(24)
+            when (guidePage) {
+                0 -> { title.text = getString(R.string.ob1_title); text.text = getString(R.string.ob1_text) }
+                1 -> {
+                    title.text = getString(R.string.ob2_title); text.text = getString(R.string.ob2_text)
+                    if (PaletteService.instance != null) {
+                        val ok = TextView(this)
+                        ok.text = getString(R.string.ob2_on)
+                        ok.textSize = 16f
+                        ok.setTextColor(themeColor(androidx.appcompat.R.attr.colorPrimary))
+                        content.addView(ok, bp)
+                    } else {
+                        val b = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
+                        b.text = getString(R.string.ob2_button)
+                        b.setOnClickListener { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+                        content.addView(b, bp)
+                    }
+                }
+                else -> {
+                    title.text = getString(R.string.ob3_title); text.text = getString(R.string.ob3_text)
+                    if (android.os.Build.VERSION.SDK_INT >= 33) {
+                        val b = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
+                        b.text = getString(R.string.ob3_button)
+                        b.setOnClickListener { askNotificationPermission() }
+                        content.addView(b, bp)
+                    }
+                }
+            }
+            back.visibility = if (guidePage == 0) View.INVISIBLE else View.VISIBLE
+            next.text = getString(if (guidePage == 2) R.string.ob_done else R.string.ob_next)
+            dots.removeAllViews()
+            for (k in 0..2) {
+                val dot = View(this)
+                dot.background = android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.OVAL
+                    setColor(themeColor(if (k == guidePage) androidx.appcompat.R.attr.colorPrimary else com.google.android.material.R.attr.colorOutlineVariant))
+                }
+                val lp = LinearLayout.LayoutParams(dp(8), dp(8))
+                lp.marginStart = dp(4); lp.marginEnd = dp(4)
+                dots.addView(dot, lp)
+            }
+            content.alpha = 0f; content.translationX = dp(24).toFloat()
+            content.animate().alpha(1f).translationX(0f).setDuration(250).start()
+        }
+        back.setOnClickListener { if (guidePage > 0) { guidePage--; build() } }
+        next.setOnClickListener { if (guidePage < 2) { guidePage++; build() } else close() }
+        guidePage = 0
+        guideBuild = { build() }
+        build()
+        frame.alpha = 0f
+        host.addView(frame, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        frame.animate().alpha(1f).setDuration(250).start()
+        guide = frame
+    }
+
 
     private fun loadPreview() {
         val mkt = prefs.getString("mkt", "de-DE") ?: "de-DE"
