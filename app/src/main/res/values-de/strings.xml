@@ -189,4 +189,8 @@
     <string name="pos_right">Rechts</string>
     <string name="basic_switch">Auch Grundfarben verwenden (experimentell)</string>
     <string name="am_picked_basic">Autom. Farbwahl: Grundfarbe %1$d (%2$s) für Fotofarbe %3$s</string>
+    <string name="wp_fit">Hintergrundbild auf dem Startbildschirm</string>
+    <string name="fit_fixed">Fest (mittig)</string>
+    <string name="fit_scroll">Mitscrollend (wie vorher)</string>
+    <string name="stuck_on">Hängen geblieben bei: %1$s</string>
 </resources>

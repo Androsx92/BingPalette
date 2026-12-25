@@ -189,4 +189,8 @@
     <string name="pos_right">Destra</string>
     <string name="basic_switch">Usa anche i colori di base (sperimentale)</string>
     <string name="am_picked_basic">Scelta automatica: colore di base %1$d (%2$s) per il colore della foto %3$s</string>
+    <string name="wp_fit">Sfondo della schermata Home</string>
+    <string name="fit_fixed">Fisso (centrato)</string>
+    <string name="fit_scroll">Scorrevole (come prima)</string>
+    <string name="stuck_on">Bloccato su: %1$s</string>
 </resources>

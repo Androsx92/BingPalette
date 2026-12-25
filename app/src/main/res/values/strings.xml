@@ -190,4 +190,8 @@
     <string name="pos_right">Right</string>
     <string name="basic_switch">Also use Basic colours (experimental)</string>
     <string name="am_picked_basic">Auto-match: basic colour %1$d (%2$s) for photo colour %3$s</string>
+    <string name="wp_fit">Home screen wallpaper</string>
+    <string name="fit_fixed">Fixed (centred)</string>
+    <string name="fit_scroll">Scrolling (like before)</string>
+    <string name="stuck_on">Stuck on: %1$s</string>
 </resources>

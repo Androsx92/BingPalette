@@ -157,6 +157,7 @@ class MainActivity : AppCompatActivity() {
         dotMainLabel.setOnClickListener(openPalette)
 
         setupSubPages()
+        bindChips(R.id.fitGroup, "wp_fit", listOf(R.id.chipFitFixed, R.id.chipFitScroll), 0)
         bindChips(R.id.coverPosGroup, "cover_pos", listOf(R.id.chipPosLeft, R.id.chipPosCenter, R.id.chipPosRight), 1)
         val basicSwitch = findViewById<MaterialSwitch>(R.id.basicSwitch)
         basicSwitch.isChecked = prefs.getBoolean("basic_colours", true)

@@ -274,24 +274,37 @@ class PaletteService : AccessibilityService() {
             else -> WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK
         }
         FileInputStream(file).use { input ->
-            WallpaperManager.getInstance(this).setStream(input, coverCrop(file), true, flags)
+            WallpaperManager.getInstance(this).setStream(input, wallpaperCrop(file), true, flags)
         }
     }
 
     /** On the narrow cover screen: which part of the (wide) photo to show. Null = system default (centre). */
-    private fun coverCrop(file: File): android.graphics.Rect? {
-        if (runState != "cover") return null
-        val pos = prefs().getInt("cover_pos", 1)
-        if (pos == 1) return null
+    /**
+     * "Fixed": crop the photo to exactly the screen's shape, so the launcher has nothing to scroll
+     * (centred; on the cover screen Left / Centre / Right). "Scrolling": null = whole photo, like before.
+     */
+    private fun wallpaperCrop(file: File): android.graphics.Rect? {
+        if (prefs().getInt("wp_fit", 0) == 1) return null
+        val pos = if (runState == "cover") prefs().getInt("cover_pos", 1) else 1
         return try {
             val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(file.path, o)
-            val b = (getSystemService(Context.WINDOW_SERVICE) as WindowManager).currentWindowMetrics.bounds
-            val aspect = b.width().toFloat() / b.height()
-            val cropW = (o.outHeight * aspect).toInt()
-            if (cropW >= o.outWidth) return null
-            val x0 = if (pos == 0) 0 else o.outWidth - cropW
-            android.graphics.Rect(x0, 0, x0 + cropW, o.outHeight)
+            val iw = o.outWidth; val ih = o.outHeight
+            val aspect = try {
+                val b = (getSystemService(Context.WINDOW_SERVICE) as WindowManager).currentWindowMetrics.bounds
+                b.width().toFloat() / b.height()
+            } catch (e: Exception) {
+                resources.displayMetrics.widthPixels.toFloat() / resources.displayMetrics.heightPixels
+            }
+            val cropW = (ih * aspect).toInt()
+            if (cropW < iw) {
+                val x0 = when (pos) { 0 -> 0; 2 -> iw - cropW; else -> (iw - cropW) / 2 }
+                android.graphics.Rect(x0, 0, x0 + cropW, ih)
+            } else {
+                val cropH = (iw / aspect).toInt().coerceAtMost(ih)
+                val y0 = (ih - cropH) / 2
+                android.graphics.Rect(0, y0, iw, y0 + cropH)
+            }
         } catch (e: Exception) {
             null
         }
@@ -329,10 +342,23 @@ class PaletteService : AccessibilityService() {
     private fun launchSettings() {
         launches++
         lastLaunchAt = SystemClock.uptimeMillis()
-        startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
     }
 
     private var navigateOnly = false
+    private var lastKnownAt = 0L
+    private var rescued = false
+
+    /** A short name for the screen we are on (its first text), for the Run log. */
+    private fun screenName(root: AccessibilityNodeInfo): String {
+        fun first(n: AccessibilityNodeInfo?, d: Int): String? {
+            if (n == null || d > 12) return null
+            n.text?.toString()?.takeIf { it.isNotBlank() }?.let { return it }
+            for (i in 0 until n.childCount) first(n.getChild(i), d + 1)?.let { return it }
+            return null
+        }
+        return "${root.packageName} / ${first(root, 0) ?: "?"}".take(80)
+    }
 
     /** Opens Settings > Wallpaper and style > Colour palette and stops there, changing nothing. */
     fun openPalettePage() {
@@ -352,6 +378,8 @@ class PaletteService : AccessibilityService() {
         phaseAt = 0L
         launches = 0
         scrollTries = 0
+        lastKnownAt = SystemClock.uptimeMillis()
+        rescued = false
         matchDone = false
         iconsBefore = null
         iconsDone = false
@@ -389,6 +417,7 @@ class PaletteService : AccessibilityService() {
                 toast(getString(R.string.diag_failed, "palette page not found"))
                 return
             }
+            rootInActiveWindow?.let { logRun(getString(R.string.stuck_on, screenName(it)), false) }
             finish(R.string.err_timeout)
             return
         }
@@ -400,6 +429,17 @@ class PaletteService : AccessibilityService() {
         val inSettings = pkg == "com.android.settings"
         if (!inSettings && !pkg.startsWith("com.samsung")) {
             if (launches < 3 && now - lastLaunchAt > 6000) launchSettings()
+            return
+        }
+        // Rescue: in Settings but on a page where we can't find our way -> restart Settings once
+        if (find(root, pageMarker) != null || find(root, paletteRow) != null || find(root, wallpaperRow) != null) {
+            lastKnownAt = now
+        } else if (!rescued && now - lastKnownAt > 8000) {
+            rescued = true
+            logRun(getString(R.string.stuck_on, screenName(root)) + " - restarting Settings", false)
+            scrollTries = 0
+            lastKnownAt = now
+            launchSettings()
             return
         }
 
