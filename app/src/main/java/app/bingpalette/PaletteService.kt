@@ -967,6 +967,9 @@ class PaletteService : AccessibilityService() {
     private data class Pick(val idx: Int, val score: Double, val top: Int)
     private var basicFailedRun = false
 
+    /** One candidate swatch: where it is (tab, pager page, index in that view) and how well it fits. */
+    private data class Cand(val tab: Int, val page: Int, val idx: Int, val basic: Boolean, val score: Double, val top: Int)
+
     private fun bestOf(bmp: android.graphics.Bitmap, ox: Int, oy: Int, list: List<AccessibilityNodeInfo>, target: Int): Pick {
         var best = Pick(-1, Double.MAX_VALUE, 0)
         list.forEachIndexed { i, n ->
@@ -985,24 +988,95 @@ class PaletteService : AccessibilityService() {
         phaseAt = SystemClock.uptimeMillis() // wait again, then press Apply
     }
 
-    /** Compare with the Basic colours tab (cover screen: only one tab visible at a time). */
-    private fun tryBasicTab(wall: Pick, target: Int) {
-        fun backToWall() {
-            val r = rootInActiveWindow
-            val tabs = r?.let { findTabs(it) } ?: emptyList()
-            if (tabs.size >= 2) click(tabs[0])
-            main.postDelayed({
-                val r2 = rootInActiveWindow
-                val sw = r2?.let { findSwatches(it) } ?: emptyList()
-                if (wall.idx in sw.indices && click(sw[wall.idx]))
-                    logRun(getString(R.string.am_picked, wall.idx + 1, ColorUtil.hex(wall.top), ColorUtil.hex(target)), true)
-                else logRun(getString(R.string.am_skipped, "tap failed"), false)
-                matchDoneNow()
-            }, 1000)
+    /** Swipe the swatch pager to its next / previous page. */
+    private fun scrollPager(forward: Boolean): Boolean {
+        val root = rootInActiveWindow ?: return false
+        var pager: AccessibilityNodeInfo? = null
+        fun walk(n: AccessibilityNodeInfo, d: Int) {
+            if (d > 40 || pager != null) return
+            if (n.className?.toString()?.contains("ViewPager") == true) { pager = n; return }
+            for (i in 0 until n.childCount) n.getChild(i)?.let { walk(it, d + 1) }
         }
-        val root = rootInActiveWindow
-        val tabs = root?.let { findTabs(it) } ?: emptyList()
-        if (tabs.size < 2 || !click(tabs[1])) { backToWall(); return }
+        walk(root, 0)
+        return pager?.performAction(
+            if (forward) AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+        ) == true
+    }
+
+    /**
+     * Reads the swatches visible right now and scores them. [basicFrom] = index from which the
+     * swatches count as Basic colours (inner screen page 1: 4; everywhere else 0 or never).
+     */
+    private fun evalHere(tab: Int, page: Int, basicFrom: Int, target: Int, done: (List<Cand>) -> Unit) {
+        val root = rootInActiveWindow ?: run { done(emptyList()); return }
+        val sw = findSwatches(root, 8)
+        if (sw.isEmpty()) { done(emptyList()); return }
+        windowShot(root) { bmp, ox, oy ->
+            if (bmp == null) { done(emptyList()); return@windowShot }
+            val out = ArrayList<Cand>()
+            sw.forEachIndexed { i, n ->
+                val r = android.graphics.Rect()
+                n.getBoundsInScreen(r)
+                r.offset(-ox, -oy)
+                val st = ColorUtil.stripes(bmp, r.left, r.top, r.right, r.bottom)
+                out.add(Cand(tab, page, i, i >= basicFrom, ColorUtil.score(st, target), st[0]))
+            }
+            done(out)
+        }
+    }
+
+    /**
+     * Basic colours, all pages: compares every swatch Samsung offers, then goes back to the
+     * place of the best one and taps it. Inner screen: wallpaper + basic row on page 1, more basic on page 2.
+     * Cover screen: tab "Wallpaper colours", then tab "Basic colours" page 1 and 2.
+     */
+    private fun matchAllPages(innerBoth: Boolean, first: List<Cand>, target: Int) {
+        val cands = ArrayList(first)
+        var tab = 0
+        var page = 0
+
+        fun pickAndTap() {
+            val best = cands.minByOrNull { it.score }
+            if (best == null) { logRun(getString(R.string.am_skipped, "no swatches found"), false); matchDoneNow(); return }
+            fun tapIt() {
+                val sw = rootInActiveWindow?.let { findSwatches(it, 8) } ?: emptyList()
+                if (best.idx in sw.indices && click(sw[best.idx])) {
+                    val n = if (innerBoth && best.page == 0 && best.basic) best.idx - 3 else best.idx + 1
+                    val p = if (best.page > 0) " (page ${best.page + 1})" else ""
+                    logRun(
+                        getString(if (best.basic) R.string.am_picked_basic else R.string.am_picked, n, ColorUtil.hex(best.top), ColorUtil.hex(target)) + p,
+                        true
+                    )
+                } else logRun(getString(R.string.am_skipped, "tap failed"), false)
+                matchDoneNow()
+            }
+            fun toPage() {
+                if (page == best.page) { tapIt(); return }
+                scrollPager(best.page > page)
+                page = best.page
+                main.postDelayed({ tapIt() }, 900)
+            }
+            if (tab != best.tab) {
+                val tabs = rootInActiveWindow?.let { findTabs(it) } ?: emptyList()
+                if (tabs.size > best.tab) click(tabs[best.tab])
+                tab = best.tab; page = 0 // switching tab shows its first page
+                main.postDelayed({ toPage() }, 1000)
+            } else toPage()
+        }
+
+        fun lookAtPage2() {
+            if (!scrollPager(true)) { pickAndTap(); return }
+            page = 1
+            main.postDelayed({
+                evalHere(tab, 1, 0, target) { c -> cands.addAll(c); pickAndTap() }
+            }, 900)
+        }
+
+        if (innerBoth) { lookAtPage2(); return }
+        // cover screen: open the Basic colours tab
+        val tabs = rootInActiveWindow?.let { findTabs(it) } ?: emptyList()
+        if (tabs.size < 2 || !click(tabs[1])) { pickAndTap(); return }
+        tab = 1; page = 0
         main.postDelayed({
             val r3 = rootInActiveWindow
             if (r3 == null || findToggle(r3) == null) {
@@ -1012,16 +1086,7 @@ class PaletteService : AccessibilityService() {
                 beginPalette()
                 return@postDelayed
             }
-            val basic = findSwatches(r3)
-            if (basic.isEmpty()) { backToWall(); return@postDelayed }
-            windowShot(r3) { bmp, ox, oy ->
-                if (bmp == null) { backToWall(); return@windowShot }
-                val b = bestOf(bmp, ox, oy, basic, target)
-                if (b.idx >= 0 && b.score < wall.score && click(basic[b.idx])) {
-                    logRun(getString(R.string.am_picked_basic, b.idx + 1, ColorUtil.hex(b.top), ColorUtil.hex(target)), true)
-                    matchDoneNow()
-                } else backToWall()
-            }
+            evalHere(1, 0, 0, target) { c -> cands.addAll(c); lookAtPage2() }
         }, 1200)
     }
 
@@ -1045,22 +1110,19 @@ class PaletteService : AccessibilityService() {
         if (target == null) { skip("no wallpaper colour"); return }
         val all = findSwatches(root, 8)
         val useBasic = prefs().getBoolean("basic_colours", true) && !basicFailedRun
+        val innerBoth = all.size >= 8
+        if (useBasic) {
+            evalHere(0, 0, if (innerBoth) 4 else 99, target) { first ->
+                if (first.isEmpty()) { skip("no screenshot"); return@evalHere }
+                matchAllPages(innerBoth, first, target)
+            }
+            return
+        }
         windowShot(root) { bmp, ox, oy ->
             if (bmp == null) { skip("no screenshot"); return@windowShot }
             val wallList = all.take(4)
             val wall = bestOf(bmp, ox, oy, wallList, target)
             if (wall.idx < 0) { skip("no swatches found"); return@windowShot }
-            if (useBasic && all.size >= 8) {
-                // inner screen: both rows are visible at once
-                val basicList = all.subList(4, all.size)
-                val b = bestOf(bmp, ox, oy, basicList, target)
-                if (b.idx >= 0 && b.score < wall.score && click(basicList[b.idx])) {
-                    logRun(getString(R.string.am_picked_basic, b.idx + 1, ColorUtil.hex(b.top), ColorUtil.hex(target)), true)
-                    matchDoneNow(); return@windowShot
-                }
-            } else if (useBasic) {
-                tryBasicTab(wall, target); return@windowShot
-            }
             if (!click(wallList[wall.idx])) { skip("tap failed"); return@windowShot }
             logRun(getString(R.string.am_picked, wall.idx + 1, ColorUtil.hex(wall.top), ColorUtil.hex(target)), true)
             matchDoneNow()
