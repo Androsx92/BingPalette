@@ -193,4 +193,18 @@
     <string name="fit_fixed">Fisso (centrato)</string>
     <string name="fit_scroll">Scorrevole (come prima)</string>
     <string name="stuck_on">Bloccato su: %1$s</string>
+    <string name="pause_short">Pausa</string>
+    <string name="resume_short">Riprendi</string>
+    <string name="swatch_1">Sempre colore 1</string>
+    <string name="swatch_2">Sempre colore 2</string>
+    <string name="swatch_3">Sempre colore 3</string>
+    <string name="swatch_4">Sempre colore 4</string>
+    <string name="night_dim">Scurisci in modalità scura</string>
+    <string name="night_dim_desc">Sfondo un po\' più scuro con la modalità scura attiva</string>
+    <string name="backup_export_desc">Salva tutte le impostazioni in un file</string>
+    <string name="backup_import_desc">Carica le impostazioni da un file</string>
+    <string name="use_image">Usa</string>
+    <string name="use_image_toast">Imposto questa immagine come sfondo…</string>
+    <string name="paused_toast">Esecuzione automatica in pausa per oggi</string>
+    <string name="resumed_toast">Esecuzione automatica riattivata</string>
 </resources>

@@ -194,4 +194,18 @@
     <string name="fit_fixed">Fixed (centred)</string>
     <string name="fit_scroll">Scrolling (like before)</string>
     <string name="stuck_on">Stuck on: %1$s</string>
+    <string name="pause_short">Pause</string>
+    <string name="resume_short">Resume</string>
+    <string name="swatch_1">Always swatch 1</string>
+    <string name="swatch_2">Always swatch 2</string>
+    <string name="swatch_3">Always swatch 3</string>
+    <string name="swatch_4">Always swatch 4</string>
+    <string name="night_dim">Dim in dark mode</string>
+    <string name="night_dim_desc">Wallpaper a little darker while dark mode is on</string>
+    <string name="backup_export_desc">Save all settings to a file</string>
+    <string name="backup_import_desc">Load settings from a file</string>
+    <string name="use_image">Use</string>
+    <string name="use_image_toast">Setting this image as wallpaper…</string>
+    <string name="paused_toast">Automatic run paused for today</string>
+    <string name="resumed_toast">Automatic run resumed</string>
 </resources>

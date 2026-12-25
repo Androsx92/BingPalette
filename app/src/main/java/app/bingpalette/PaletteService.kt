@@ -95,6 +95,9 @@ class PaletteService : AccessibilityService() {
     private var running = false
     private var lastAttemptAt = 0L
     private var runState = "cover"
+    /** An image picked from "Last 7 days": used instead of today's on the next run. */
+    @Volatile private var pickedInfo: Bing.Info? = null
+    private var lastNight: Boolean? = null
     private var startedAt = 0L
     private var paletteSeenAt = 0L
     private var applied = false
@@ -126,6 +129,8 @@ class PaletteService : AccessibilityService() {
         if (minutes < p.getInt("hour", 5) * 60 + p.getInt("minute", 0)) return false
         if (p.getString("last_$state", "") == today()) return false
         if (p.getString("pause_day", "") == today()) return false
+        // an image picked from the last 7 days stays for the rest of the day
+        if (p.getString("picked_day", "") == today()) return false
         if (lastAttemptAt != 0L && SystemClock.elapsedRealtime() - lastAttemptAt < 10 * 60 * 1000) return false
         return true
     }
@@ -160,6 +165,42 @@ class PaletteService : AccessibilityService() {
             registerReceiver(unlockReceiver, filter)
         }
         (getSystemService(DISPLAY_SERVICE) as DisplayManager).registerDisplayListener(displayListener, main)
+        lastNight = isNight()
+    }
+
+    private fun isNight() = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+        android.content.res.Configuration.UI_MODE_NIGHT_YES
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        val night = (newConfig.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+        if (lastNight != null && night != lastNight) {
+            lastNight = night
+            if (prefs().getBoolean("night_dim", false)) main.postDelayed({ reapplyDim() }, 1500)
+        }
+        lastNight = night
+    }
+
+    /** Set the cached picture again (dimmed or not) after dark mode or the "Dim" option changed. No palette run. */
+    fun reapplyDim() {
+        if (running) return
+        val p = prefs()
+        if (p.getInt("wp_mode", 0) == 1) return
+        val file = File(cacheDir, "bing.jpg")
+        if (!file.exists()) return
+        runState = screenState()
+        Thread {
+            try { setStatic(file) } catch (e: Exception) { Log.e(TAG, "dim failed", e) }
+        }.start()
+    }
+
+    /** Use one of the last 7 days' images now (wallpaper + palette, like Run). */
+    fun runWith(info: Bing.Info) {
+        if (running) return
+        pickedInfo = info
+        prefs().edit().putString("picked_day", today()).apply()
+        runNow(manual = true)
     }
 
     override fun onDestroy() {
@@ -245,7 +286,10 @@ class PaletteService : AccessibilityService() {
     private fun fetchAndSetWallpaper() {
         val p = prefs()
         val mkt = p.getString("mkt", "de-DE") ?: "de-DE"
-        val info = Bing.info(mkt)
+        val picked = pickedInfo
+        pickedInfo = null
+        if (picked == null) prefs().edit().remove("picked_day").apply()
+        val info = picked ?: Bing.info(mkt)
         val bytes = try {
             Bing.image(info, "UHD")
         } catch (e: Exception) {
@@ -273,8 +317,35 @@ class PaletteService : AccessibilityService() {
             2 -> WallpaperManager.FLAG_LOCK
             else -> WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK
         }
-        FileInputStream(file).use { input ->
-            WallpaperManager.getInstance(this).setStream(input, wallpaperCrop(file), true, flags)
+        setStatic(file, flags)
+    }
+
+    private fun targetFlags() = when (prefs().getInt("target", 0)) {
+        1 -> WallpaperManager.FLAG_SYSTEM
+        2 -> WallpaperManager.FLAG_LOCK
+        else -> WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK
+    }
+
+    /** Normal wallpaper from the file; darker copy when "Dim in dark mode" is on and dark mode is active. */
+    private fun setStatic(file: File, flags: Int = targetFlags()) {
+        var src = file
+        if (prefs().getBoolean("night_dim", false) && isNight()) {
+            try {
+                val o = BitmapFactory.Options().apply { inMutable = true }
+                val bmp = BitmapFactory.decodeFile(file.path, o)
+                if (bmp != null) {
+                    android.graphics.Canvas(bmp).drawColor(Color.argb(77, 0, 0, 0)) // about 30 % darker
+                    val dim = File(cacheDir, "bing_dim.jpg")
+                    dim.outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 95, it) }
+                    bmp.recycle()
+                    src = dim
+                }
+            } catch (e: Throwable) {
+                Log.e(TAG, "dim failed", e)
+            }
+        }
+        FileInputStream(src).use { input ->
+            WallpaperManager.getInstance(this).setStream(input, wallpaperCrop(src), true, flags)
         }
     }
 

@@ -193,4 +193,18 @@
     <string name="fit_fixed">Fest (mittig)</string>
     <string name="fit_scroll">Mitscrollend (wie vorher)</string>
     <string name="stuck_on">Hängen geblieben bei: %1$s</string>
+    <string name="pause_short">Pause</string>
+    <string name="resume_short">Weiter</string>
+    <string name="swatch_1">Immer Farbmuster 1</string>
+    <string name="swatch_2">Immer Farbmuster 2</string>
+    <string name="swatch_3">Immer Farbmuster 3</string>
+    <string name="swatch_4">Immer Farbmuster 4</string>
+    <string name="night_dim">Im Dunkelmodus abdunkeln</string>
+    <string name="night_dim_desc">Hintergrund etwas dunkler, solange der Dunkelmodus an ist</string>
+    <string name="backup_export_desc">Alle Einstellungen in einer Datei speichern</string>
+    <string name="backup_import_desc">Einstellungen aus einer Datei laden</string>
+    <string name="use_image">Verwenden</string>
+    <string name="use_image_toast">Dieses Bild wird als Hintergrund gesetzt…</string>
+    <string name="paused_toast">Automatik für heute pausiert</string>
+    <string name="resumed_toast">Automatik wieder aktiv</string>
 </resources>

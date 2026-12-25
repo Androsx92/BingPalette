@@ -15,7 +15,7 @@ import java.text.DateFormat
 import java.text.SimpleDateFormat
 import java.util.Locale
 
-/** Home-screen widget: today's image, its title, location and date. Tap = open the app. */
+/** Home-screen widget: today's image, its title, location and date. Tap = open the app, Run button = start a run. */
 class BingWidget : AppWidgetProvider() {
 
     override fun onUpdate(ctx: Context, mgr: AppWidgetManager, ids: IntArray) {
@@ -49,6 +49,13 @@ class BingWidget : AppWidgetProvider() {
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
             )
             v.setOnClickPendingIntent(R.id.widgetRoot, open)
+            // small Run button: starts a run without opening the app
+            val run = PendingIntent.getActivity(
+                ctx, 4, Intent(ctx, RunNowActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            )
+            v.setOnClickPendingIntent(R.id.widgetRun, run)
             mgr.updateAppWidget(ids, v)
         }
 

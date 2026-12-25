@@ -16,8 +16,6 @@ import android.provider.Settings
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.widget.ArrayAdapter
-import android.widget.Filter
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -36,7 +34,6 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.chip.ChipGroup
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.materialswitch.MaterialSwitch
-import com.google.android.material.textfield.MaterialAutoCompleteTextView
 import com.google.android.material.timepicker.MaterialTimePicker
 import com.google.android.material.timepicker.TimeFormat
 import java.text.SimpleDateFormat
@@ -52,11 +49,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var previewImage: ImageView
     private lateinit var previewTitle: TextView
     private lateinit var previewSub: TextView
-    private lateinit var timeButton: MaterialButton
+    private lateinit var timeValue: TextView
     private lateinit var dotMain: View
     private lateinit var dotMainLabel: TextView
     private lateinit var dotRow: LinearLayout
-    private lateinit var marketDrop: MaterialAutoCompleteTextView
     private var currentInfo: Bing.Info? = null
     private var currentBmp: Bitmap? = null
 
@@ -137,7 +133,7 @@ class MainActivity : AppCompatActivity() {
         previewImage = findViewById(R.id.previewImage)
         previewTitle = findViewById(R.id.previewTitle)
         previewSub = findViewById(R.id.previewSub)
-        timeButton = findViewById(R.id.timeButton)
+        timeValue = findViewById(R.id.valTime)
         dotMain = findViewById(R.id.dotMain)
         dotMainLabel = findViewById(R.id.dotMainLabel)
         dotRow = findViewById(R.id.dotRow)
@@ -169,13 +165,13 @@ class MainActivity : AppCompatActivity() {
             if (prefs.contains("log") || prefs.contains("last_inner") || prefs.contains("last_cover")) prefs.edit().putBoolean("onboarded", true).apply()
             else findViewById<View>(android.R.id.content).post { showGuide() }
         }
-        findViewById<MaterialButton>(R.id.exportButton).setOnClickListener {
+        findViewById<View>(R.id.exportButton).setOnClickListener {
             exportLauncher.launch("BingPalette_settings.json")
         }
-        findViewById<MaterialButton>(R.id.importButton).setOnClickListener {
+        findViewById<View>(R.id.importButton).setOnClickListener {
             importLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
         }
-        findViewById<MaterialButton>(R.id.diagButton).setOnClickListener {
+        findViewById<View>(R.id.diagButton).setOnClickListener {
             val svc = PaletteService.instance
             if (svc == null) {
                 Toast.makeText(this, getString(R.string.need_service), Toast.LENGTH_LONG).show()
@@ -185,8 +181,13 @@ class MainActivity : AppCompatActivity() {
         }
         findViewById<MaterialButton>(R.id.pauseButton).setOnClickListener {
             val today = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
-            if (prefs.getString("pause_day", "") == today) prefs.edit().remove("pause_day").apply()
-            else prefs.edit().putString("pause_day", today).apply()
+            if (prefs.getString("pause_day", "") == today) {
+                prefs.edit().remove("pause_day").apply()
+                Toast.makeText(this, getString(R.string.resumed_toast), Toast.LENGTH_SHORT).show()
+            } else {
+                prefs.edit().putString("pause_day", today).apply()
+                Toast.makeText(this, getString(R.string.paused_toast), Toast.LENGTH_SHORT).show()
+            }
             refreshPause()
             RunTileService.refresh(this)
         }
@@ -222,7 +223,7 @@ class MainActivity : AppCompatActivity() {
             }
             true
         }
-        findViewById<MaterialButton>(R.id.githubButton).setOnClickListener {
+        findViewById<View>(R.id.githubButton).setOnClickListener {
             try {
                 startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Androsx92/BingPalette")))
             } catch (e: Exception) {
@@ -271,15 +272,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** Settings tiles appear one after another. */
-    private fun staggerTiles() {
+    private fun staggerTiles(root: View? = null, withStatus: Boolean = true) {
         val d = resources.displayMetrics.density
         val tiles = ArrayList<View>()
-        tiles.add(findViewById(R.id.statusCard))
+        if (withStatus) tiles.add(findViewById(R.id.statusCard))
         fun collect(v: View) {
             if (v.tag == "tile") { tiles.add(v); return }
             if (v is android.view.ViewGroup) for (i in 0 until v.childCount) collect(v.getChildAt(i))
         }
-        collect(findViewById(R.id.menuGroups))
+        collect(root ?: findViewById(R.id.menuGroups))
         tiles.forEachIndexed { i, t ->
             t.animate().cancel()
             t.alpha = 0f; t.translationY = 24 * d
@@ -336,6 +337,7 @@ class MainActivity : AppCompatActivity() {
         slide(menu, target, true)
         findViewById<View>(R.id.pageSettings).scrollTo(0, 0)
         if (page == R.id.subLog) refreshLog()
+        target.postDelayed({ staggerTiles(target, false) }, 150)
         subBack?.isEnabled = true
     }
 
@@ -366,8 +368,9 @@ class MainActivity : AppCompatActivity() {
     private fun refreshPause() {
         val today = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
         val paused = prefs.getString("pause_day", "") == today
-        findViewById<MaterialButton>(R.id.pauseButton).text =
-            getString(if (paused) R.string.paused_today else R.string.pause_today)
+        val b = findViewById<MaterialButton>(R.id.pauseButton)
+        b.text = getString(if (paused) R.string.resume_short else R.string.pause_short)
+        b.setIconResource(if (paused) R.drawable.ic_r_play else R.drawable.ic_r_pause)
     }
 
     private fun shareImage(bmp: Bitmap, info: Bing.Info?) {
@@ -794,7 +797,23 @@ class MainActivity : AppCompatActivity() {
         lp2.marginEnd = (12 * d).toInt()
         row.addView(download, lp)
         row.addView(share, lp2)
-        row.addView(close)
+        if (info != null && info !== currentInfo) {
+            val use = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
+            use.text = getString(R.string.use_image)
+            use.setOnClickListener {
+                val svc = PaletteService.instance
+                if (svc == null) {
+                    Toast.makeText(this, getString(R.string.need_service), Toast.LENGTH_LONG).show()
+                } else {
+                    Toast.makeText(this, getString(R.string.use_image_toast), Toast.LENGTH_SHORT).show()
+                    dialog.dismiss()
+                    svc.runWith(info)
+                }
+            }
+            row.addView(use)
+        } else {
+            row.addView(close)
+        }
         val rlp = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
         rlp.bottomMargin = (48 * d).toInt()
         frame.addView(row, rlp)
@@ -854,7 +873,7 @@ class MainActivity : AppCompatActivity() {
             .setTitle(getString(R.string.market_title))
             .setSingleChoiceItems(labels, current) { dlg, which ->
                 prefs.edit().putString("mkt", Markets.codes[which]).apply()
-                marketDrop.setText(labels[which], false)
+                findViewById<TextView>(R.id.valMarket).text = labels[which]
                 loadPreview()
                 dlg.dismiss()
             }
@@ -895,7 +914,7 @@ class MainActivity : AppCompatActivity() {
         autoSwitch.setOnCheckedChangeListener { _, on -> prefs.edit().putBoolean("auto", on).apply() }
 
         updateTimeText()
-        timeButton.setOnClickListener {
+        findViewById<View>(R.id.rowTime).setOnClickListener {
             val picker = MaterialTimePicker.Builder()
                 .setTimeFormat(TimeFormat.CLOCK_24H)
                 .setHour(prefs.getInt("hour", 5))
@@ -910,28 +929,8 @@ class MainActivity : AppCompatActivity() {
             picker.show(supportFragmentManager, "time")
         }
 
-        val drop = findViewById<MaterialAutoCompleteTextView>(R.id.marketDrop)
-        marketDrop = drop
-        // Adapter that never filters: otherwise the list shrinks to the currently selected country.
-        val labels = Markets.codes.map { Markets.label(it) }
-        drop.setAdapter(object : ArrayAdapter<String>(
-            this, com.google.android.material.R.layout.m3_auto_complete_simple_item, labels
-        ) {
-            override fun getFilter(): Filter = object : Filter() {
-                override fun performFiltering(constraint: CharSequence?) = FilterResults().apply {
-                    values = labels
-                    count = labels.size
-                }
-                override fun publishResults(constraint: CharSequence?, results: FilterResults?) {
-                    notifyDataSetChanged()
-                }
-            }
-        })
-        drop.setText(Markets.label(prefs.getString("mkt", "de-DE") ?: "de-DE"), false)
-        drop.setOnItemClickListener { _, _, position, _ ->
-            prefs.edit().putString("mkt", Markets.codes[position]).apply()
-            loadPreview()
-        }
+        findViewById<TextView>(R.id.valMarket).text = Markets.label(prefs.getString("mkt", "de-DE") ?: "de-DE")
+        findViewById<View>(R.id.rowMarket).setOnClickListener { showMarketPicker() }
 
         bindChips(R.id.paletteWhenGroup, "palette_when", listOf(R.id.chipWhenDaily, R.id.chipWhenManual, R.id.chipWhenBoth), 2)
         bindChips(R.id.speedGroup, "speed", listOf(R.id.chipSpeedSafe, R.id.chipSpeedFast, R.id.chipSpeedUltra, R.id.chipSpeedFaster, R.id.chipSpeedMax), 1)
@@ -991,7 +990,16 @@ class MainActivity : AppCompatActivity() {
             prefs.edit().putInt("wp_mode", m).apply()
             box.visibility = if (m == 1) View.VISIBLE else View.GONE
         }
-        findViewById<MaterialButton>(R.id.parallaxButton).setOnClickListener {
+        val dimSwitch = findViewById<MaterialSwitch>(R.id.nightDimSwitch)
+        dimSwitch.isChecked = prefs.getBoolean("night_dim", false)
+        dimSwitch.setOnCheckedChangeListener { _, on ->
+            prefs.edit().putBoolean("night_dim", on).apply()
+            PaletteService.instance?.reapplyDim()
+        }
+
+        wireRows(findViewById(R.id.pageSettings))
+
+        findViewById<View>(R.id.parallaxButton).setOnClickListener {
             // copy today's picture for the live wallpaper, then open Android's preview to set it
             try {
                 val src = java.io.File(cacheDir, "bing.jpg")
@@ -1026,8 +1034,55 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * Settings rows: a "choice" row shows the selected option and opens a list to pick from
+     * (the hidden chip group keeps the value); a "switchrow" toggles its switch when tapped.
+     */
+    private fun wireRows(v: View) {
+        if (v is ChipGroup && v.tag == "pick") { wirePick(v); return }
+        if (v.tag == "switchrow" && v is ViewGroup) {
+            val sw = findSwitch(v)
+            if (sw != null) v.setOnClickListener { sw.toggle() }
+        }
+        if (v is LinearLayout && v.isClickable && v.parent is com.google.android.material.card.MaterialCardView) pressEffect(v)
+        if (v is ViewGroup) for (i in 0 until v.childCount) wireRows(v.getChildAt(i))
+    }
+
+    private fun findSwitch(v: ViewGroup): MaterialSwitch? {
+        for (i in 0 until v.childCount) {
+            val c = v.getChildAt(i)
+            if (c is MaterialSwitch) return c
+            if (c is ViewGroup) findSwitch(c)?.let { return it }
+        }
+        return null
+    }
+
+    private fun wirePick(group: ChipGroup) {
+        val card = group.parent as? ViewGroup ?: return
+        val row = card.getChildAt(0) as? ViewGroup ?: return
+        val value = row.findViewWithTag<TextView>("value")
+        val title = row.findViewWithTag<TextView>("title")?.text ?: ""
+        val chips = (0 until group.childCount).mapNotNull { group.getChildAt(it) as? com.google.android.material.chip.Chip }
+        fun show() { value?.text = chips.firstOrNull { it.isChecked }?.text ?: "" }
+        show()
+        pressEffect(row)
+        row.setOnClickListener {
+            val labels = chips.map { it.text }.toTypedArray()
+            val cur = chips.indexOfFirst { it.isChecked }
+            MaterialAlertDialogBuilder(this)
+                .setTitle(title)
+                .setSingleChoiceItems(labels, cur) { dlg, which ->
+                    group.check(chips[which].id)
+                    show()
+                    dlg.dismiss()
+                }
+                .setNegativeButton(getString(R.string.cancel), null)
+                .show()
+        }
+    }
+
     private fun updateTimeText() {
-        timeButton.text = String.format(Locale.US, "%02d:%02d", prefs.getInt("hour", 5), prefs.getInt("minute", 0))
+        timeValue.text = String.format(Locale.US, "%02d:%02d", prefs.getInt("hour", 5), prefs.getInt("minute", 0))
     }
 
     private fun bindChips(groupId: Int, key: String, ids: List<Int>, default: Int = 0) {
