@@ -145,6 +145,16 @@ class PaletteService : AccessibilityService() {
         val km = getSystemService(KeyguardManager::class.java)
         val pm = getSystemService(PowerManager::class.java)
         if (!running && pm.isInteractive && !km.isKeyguardLocked && shouldRun()) runNow(manual = false)
+        else checkDim()
+    }
+
+    /** Each screen of a foldable has its own wallpaper: after folding / unfolding, fix this screen's dimming if needed. */
+    private fun checkDim() {
+        if (running) return
+        val p = prefs()
+        if (p.getInt("wp_mode", 0) == 1) return
+        val want = p.getBoolean("night_dim", false) && isNight()
+        if (p.getBoolean("dimmed_" + screenState(), false) != want) reapplyDim()
     }
 
     private val displayListener = object : DisplayManager.DisplayListener {
@@ -347,6 +357,7 @@ class PaletteService : AccessibilityService() {
         FileInputStream(src).use { input ->
             WallpaperManager.getInstance(this).setStream(input, wallpaperCrop(src), true, flags)
         }
+        prefs().edit().putBoolean("dimmed_$runState", src != file).apply()
     }
 
     /** On the narrow cover screen: which part of the (wide) photo to show. Null = system default (centre). */

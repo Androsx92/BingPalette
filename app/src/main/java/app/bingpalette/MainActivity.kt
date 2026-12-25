@@ -62,7 +62,7 @@ class MainActivity : AppCompatActivity() {
         try {
             val json = JSONObject()
             for ((k, v) in prefs.all) {
-                if (k == "log" || k == "palette_day" || k == "pause_day" || k.startsWith("last_")) continue
+                if (k == "log" || k == "palette_day" || k == "pause_day" || k.startsWith("last_") || k.startsWith("dimmed_") || k == "picked_day") continue
                 val o = JSONObject()
                 when (v) {
                     is Boolean -> o.put("t", "b").put("v", v)
