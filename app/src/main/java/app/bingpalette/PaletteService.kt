@@ -137,15 +137,16 @@ class PaletteService : AccessibilityService() {
 
     private val unlockReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (shouldRun()) runNow(manual = false)
+            if (shouldRun()) runNow(manual = false) else main.postDelayed({ checkDim() }, 1500)
         }
     }
 
     private val foldCheck = Runnable {
         val km = getSystemService(KeyguardManager::class.java)
         val pm = getSystemService(PowerManager::class.java)
-        if (!running && pm.isInteractive && !km.isKeyguardLocked && shouldRun()) runNow(manual = false)
-        else checkDim()
+        if (!running && pm.isInteractive && !km.isKeyguardLocked) {
+            if (shouldRun()) runNow(manual = false) else checkDim()
+        }
     }
 
     /** Each screen of a foldable has its own wallpaper: after folding / unfolding, fix this screen's dimming if needed. */
@@ -162,7 +163,7 @@ class PaletteService : AccessibilityService() {
         override fun onDisplayRemoved(displayId: Int) {}
         override fun onDisplayChanged(displayId: Int) {
             main.removeCallbacks(foldCheck)
-            main.postDelayed(foldCheck, 1500)
+            main.postDelayed(foldCheck, 2500)
         }
     }
 
@@ -187,7 +188,9 @@ class PaletteService : AccessibilityService() {
             android.content.res.Configuration.UI_MODE_NIGHT_YES
         if (lastNight != null && night != lastNight) {
             lastNight = night
-            if (prefs().getBoolean("night_dim", false)) main.postDelayed({ reapplyDim() }, 1500)
+            // only while unlocked; otherwise it's fixed right after the next unlock
+            if (prefs().getBoolean("night_dim", false) && !getSystemService(KeyguardManager::class.java).isKeyguardLocked)
+                main.postDelayed({ checkDim() }, 2500)
         }
         lastNight = night
     }
@@ -317,9 +320,7 @@ class PaletteService : AccessibilityService() {
             // the lock screen (if wanted) still gets a normal wallpaper.
             ParallaxWallpaper.file(this).writeBytes(bytes)
             ParallaxWallpaper.reload()
-            if (target != 1) FileInputStream(file).use { input ->
-                WallpaperManager.getInstance(this).setStream(input, null, true, WallpaperManager.FLAG_LOCK)
-            }
+            if (target != 1) setStatic(file, WallpaperManager.FLAG_LOCK)
             return
         }
         val flags = when (target) {
@@ -336,59 +337,73 @@ class PaletteService : AccessibilityService() {
         else -> WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK
     }
 
-    /** Normal wallpaper from the file; darker copy when "Dim in dark mode" is on and dark mode is active. */
-    private fun setStatic(file: File, flags: Int = targetFlags()) {
-        var src = file
-        if (prefs().getBoolean("night_dim", false) && isNight()) {
-            try {
-                val o = BitmapFactory.Options().apply { inMutable = true }
-                val bmp = BitmapFactory.decodeFile(file.path, o)
-                if (bmp != null) {
-                    android.graphics.Canvas(bmp).drawColor(Color.argb(77, 0, 0, 0)) // about 30 % darker
-                    val dim = File(cacheDir, "bing_dim.jpg")
-                    dim.outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 95, it) }
-                    bmp.recycle()
-                    src = dim
-                }
-            } catch (e: Throwable) {
-                Log.e(TAG, "dim failed", e)
-            }
-        }
-        FileInputStream(src).use { input ->
-            WallpaperManager.getInstance(this).setStream(input, wallpaperCrop(src), true, flags)
-        }
-        prefs().edit().putBoolean("dimmed_$runState", src != file).apply()
+    /** Pixel size of the screen in use right now, portrait (width <= height). */
+    private fun screenPx(): Pair<Int, Int> {
+        val dm = DisplayMetrics()
+        val d = (getSystemService(DISPLAY_SERVICE) as DisplayManager).getDisplay(Display.DEFAULT_DISPLAY)
+        @Suppress("DEPRECATION")
+        d.getRealMetrics(dm)
+        return minOf(dm.widthPixels, dm.heightPixels) to maxOf(dm.widthPixels, dm.heightPixels)
     }
 
-    /** On the narrow cover screen: which part of the (wide) photo to show. Null = system default (centre). */
     /**
-     * "Fixed": crop the photo to exactly the screen's shape, so the launcher has nothing to scroll
-     * (centred; on the cover screen Left / Centre / Right). "Scrolling": null = whole photo, like before.
+     * Sets the wallpaper from the file, already cut and scaled to exactly this screen's pixel size
+     * (Samsung's lock screen sometimes draws very large pictures at half size). Darker copy when
+     * "Dim in dark mode" is on and dark mode is active. Falls back to the original file on any error.
      */
-    private fun wallpaperCrop(file: File): android.graphics.Rect? {
-        if (prefs().getInt("wp_fit", 0) == 1) return null
-        val pos = if (runState == "cover") prefs().getInt("cover_pos", 1) else 1
-        return try {
+    private fun setStatic(file: File, flags: Int = targetFlags()) {
+        val dim = prefs().getBoolean("night_dim", false) && isNight()
+        val out = File(cacheDir, "wp_ready.jpg")
+        val ok = try {
+            val (sw, sh) = screenPx()
             val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(file.path, o)
             val iw = o.outWidth; val ih = o.outHeight
-            val aspect = try {
-                val b = (getSystemService(Context.WINDOW_SERVICE) as WindowManager).currentWindowMetrics.bounds
-                b.width().toFloat() / b.height()
-            } catch (e: Exception) {
-                resources.displayMetrics.widthPixels.toFloat() / resources.displayMetrics.heightPixels
-            }
-            val cropW = (ih * aspect).toInt()
-            if (cropW < iw) {
-                val x0 = when (pos) { 0 -> 0; 2 -> iw - cropW; else -> (iw - cropW) / 2 }
-                android.graphics.Rect(x0, 0, x0 + cropW, ih)
-            } else {
-                val cropH = (iw / aspect).toInt().coerceAtMost(ih)
-                val y0 = (ih - cropH) / 2
-                android.graphics.Rect(0, y0, iw, y0 + cropH)
-            }
-        } catch (e: Exception) {
-            null
+            if (iw <= 0 || ih <= 0) throw IllegalStateException("bad image")
+            val crop = wallpaperCrop(iw, ih, sw.toFloat() / sh) ?: android.graphics.Rect(0, 0, iw, ih)
+            // read only the part we need, at a lower resolution if it's much bigger than the screen
+            var sample = 1
+            while (crop.height() / (sample * 2) >= sh) sample *= 2
+            @Suppress("DEPRECATION")
+            val dec = if (Build.VERSION.SDK_INT >= 31) android.graphics.BitmapRegionDecoder.newInstance(file.path)
+                else android.graphics.BitmapRegionDecoder.newInstance(file.path, false)
+            val part = dec!!.decodeRegion(crop, BitmapFactory.Options().apply { inSampleSize = sample })
+            dec.recycle()
+            val outH = sh
+            val outW = (part.width.toFloat() * sh / part.height).toInt().coerceAtLeast(1)
+            val scaled = android.graphics.Bitmap.createScaledBitmap(part, outW, outH, true)
+            if (scaled !== part) part.recycle()
+            val bmp = if (scaled.isMutable) scaled else scaled.copy(android.graphics.Bitmap.Config.ARGB_8888, true).also { scaled.recycle() }
+            if (dim) android.graphics.Canvas(bmp).drawColor(Color.argb(77, 0, 0, 0)) // about 30 % darker
+            out.outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 95, it) }
+            bmp.recycle()
+            true
+        } catch (e: Throwable) {
+            Log.e(TAG, "prepare failed", e)
+            false
+        }
+        val src = if (ok) out else file
+        FileInputStream(src).use { input ->
+            WallpaperManager.getInstance(this).setStream(input, null, true, flags)
+        }
+        prefs().edit().putBoolean("dimmed_$runState", ok && dim).apply()
+    }
+
+    /**
+     * "Fixed": the part of the photo with exactly the screen's shape (centred; on the cover screen
+     * Left / Centre / Right). "Scrolling": null = the whole photo (only scaled to the screen height).
+     */
+    private fun wallpaperCrop(iw: Int, ih: Int, aspect: Float): android.graphics.Rect? {
+        if (prefs().getInt("wp_fit", 0) == 1) return null
+        val pos = if (runState == "cover") prefs().getInt("cover_pos", 1) else 1
+        val cropW = (ih * aspect).toInt()
+        return if (cropW < iw) {
+            val x0 = when (pos) { 0 -> 0; 2 -> iw - cropW; else -> (iw - cropW) / 2 }
+            android.graphics.Rect(x0, 0, x0 + cropW, ih)
+        } else {
+            val cropH = (iw / aspect).toInt().coerceAtMost(ih)
+            val y0 = (ih - cropH) / 2
+            android.graphics.Rect(0, y0, iw, y0 + cropH)
         }
     }
 
