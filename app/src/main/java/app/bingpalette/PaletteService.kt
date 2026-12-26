@@ -1108,14 +1108,23 @@ class PaletteService : AccessibilityService() {
     }
 
     /**
-     * Basic colours, all pages: compares every swatch Samsung offers, then goes back to the
-     * place of the best one and taps it. Inner screen: wallpaper + basic row on page 1, more basic on page 2.
-     * Cover screen: tab "Wallpaper colours", then tab "Basic colours" page 1 and 2.
+     * Compares every swatch Samsung offers on every page (up to 4 per tab), then goes back to the
+     * place of the best one and taps it. Inner screen: one pager (wallpaper + basic colours).
+     * Cover screen: "Wallpaper colours" tab (all pages), then "Basic colours" tab (all pages) if wanted.
      */
-    private fun matchAllPages(innerBoth: Boolean, first: List<Cand>, target: Int) {
+    private fun matchAllPages(innerBoth: Boolean, first: List<Cand>, target: Int, withBasic: Boolean = true) {
         val cands = ArrayList(first)
         var tab = 0
         var page = 0
+
+        /** Step the pager one page at a time until it shows [want]. */
+        fun goToPage(want: Int, then: () -> Unit) {
+            if (page == want) { then(); return }
+            val fwd = want > page
+            if (!scrollPager(fwd)) { then(); return }
+            page += if (fwd) 1 else -1
+            main.postDelayed({ goToPage(want, then) }, 700)
+        }
 
         fun pickAndTap() {
             val best = cands.minByOrNull { it.score }
@@ -1132,44 +1141,58 @@ class PaletteService : AccessibilityService() {
                 } else logRun(getString(R.string.am_skipped, "tap failed"), false)
                 matchDoneNow()
             }
-            fun toPage() {
-                if (page == best.page) { tapIt(); return }
-                scrollPager(best.page > page)
-                page = best.page
-                main.postDelayed({ tapIt() }, 900)
-            }
             if (tab != best.tab) {
-                val tabs = rootInActiveWindow?.let { findTabs(it) } ?: emptyList()
-                if (tabs.size > best.tab) click(tabs[best.tab])
-                tab = best.tab; page = 0 // switching tab shows its first page
-                main.postDelayed({ toPage() }, 1000)
-            } else toPage()
+                // back to the first page before switching tab, so the tab opens on page 1
+                goToPage(0) {
+                    val tabs = rootInActiveWindow?.let { findTabs(it) } ?: emptyList()
+                    if (tabs.size > best.tab) click(tabs[best.tab])
+                    tab = best.tab; page = 0
+                    main.postDelayed({ goToPage(best.page) { main.postDelayed({ tapIt() }, 300) } }, 1000)
+                }
+            } else goToPage(best.page) { main.postDelayed({ tapIt() }, 300) }
         }
 
-        fun lookAtPage2() {
-            if (!scrollPager(true)) { pickAndTap(); return }
-            page = 1
+        /** Swipe through the remaining pages of the current tab; stops when the swatches no longer change. */
+        fun scanPages(prev: List<Cand>, then: () -> Unit) {
+            if (page >= 3 || !scrollPager(true)) { then(); return }
+            page++
             main.postDelayed({
-                evalHere(tab, 1, 0, target) { c -> cands.addAll(c); pickAndTap() }
+                val basicFrom = if (tab == 1 || innerBoth) 0 else 99
+                evalHere(tab, page, basicFrom, target) { c ->
+                    if (c.isEmpty() || c.map { it.top } == prev.map { it.top }) {
+                        page-- // it didn't really move: no more pages
+                        then()
+                    } else {
+                        cands.addAll(c)
+                        scanPages(c, then)
+                    }
+                }
             }, 900)
         }
 
-        if (innerBoth) { lookAtPage2(); return }
-        // cover screen: open the Basic colours tab
-        val tabs = rootInActiveWindow?.let { findTabs(it) } ?: emptyList()
-        if (tabs.size < 2 || !click(tabs[1])) { pickAndTap(); return }
-        tab = 1; page = 0
-        main.postDelayed({
-            val r3 = rootInActiveWindow
-            if (r3 == null || findToggle(r3) == null) {
-                // the page jumped away: start the palette step again, this time without Basic colours
-                basicFailedRun = true
-                logRun(getString(R.string.am_skipped, "Basic colours tab"), false)
-                beginPalette()
-                return@postDelayed
+        fun basicTab() {
+            // cover screen: back to page 1, then open the Basic colours tab
+            goToPage(0) {
+                val tabs = rootInActiveWindow?.let { findTabs(it) } ?: emptyList()
+                if (tabs.size < 2 || !click(tabs[1])) { pickAndTap(); return@goToPage }
+                tab = 1; page = 0
+                main.postDelayed({
+                    val r3 = rootInActiveWindow
+                    if (r3 == null || findToggle(r3) == null) {
+                        // the page jumped away: start the palette step again, this time without Basic colours
+                        basicFailedRun = true
+                        logRun(getString(R.string.am_skipped, "Basic colours tab"), false)
+                        beginPalette()
+                        return@postDelayed
+                    }
+                    evalHere(1, 0, 0, target) { c -> cands.addAll(c); scanPages(c) { pickAndTap() } }
+                }, 1200)
             }
-            evalHere(1, 0, 0, target) { c -> cands.addAll(c); lookAtPage2() }
-        }, 1200)
+        }
+
+        scanPages(first) {
+            if (!innerBoth && withBasic) basicTab() else pickAndTap()
+        }
     }
 
     private fun autoMatch(root: AccessibilityNodeInfo, mode: Int) {
@@ -1193,10 +1216,10 @@ class PaletteService : AccessibilityService() {
         val all = findSwatches(root, 8)
         val useBasic = prefs().getBoolean("basic_colours", true) && !basicFailedRun
         val innerBoth = all.size >= 8
-        if (useBasic) {
+        if (useBasic || !innerBoth) {
             evalHere(0, 0, if (innerBoth) 4 else 99, target) { first ->
                 if (first.isEmpty()) { skip("no screenshot"); return@evalHere }
-                matchAllPages(innerBoth, first, target)
+                matchAllPages(innerBoth, first, target, useBasic)
             }
             return
         }
