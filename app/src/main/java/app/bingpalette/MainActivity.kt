@@ -62,7 +62,7 @@ class MainActivity : AppCompatActivity() {
         try {
             val json = JSONObject()
             for ((k, v) in prefs.all) {
-                if (k == "log" || k == "palette_day" || k == "pause_day" || k.startsWith("last_") || k.startsWith("dimmed_") || k == "picked_day") continue
+                if (k == "log" || k == "palette_day" || k == "pause_day" || k.startsWith("last_") || k.startsWith("dimmed_") || k == "picked_day" || k == "last_pick") continue
                 val o = JSONObject()
                 when (v) {
                     is Boolean -> o.put("t", "b").put("v", v)
@@ -719,7 +719,7 @@ class MainActivity : AppCompatActivity() {
                     val ok = items.indices.filter { thumbs[it] != null }
                     historyItems = ok.map { items[it] }
                     viewerCache.clear()
-                    grid.post { fillGrid(grid, ok.map { i -> thumbs[i]!! to historyLabel(items[i].date, i) }) }
+                    grid.post { fillGrid(grid, ok.map { i -> thumbs[i]!! to historyLabel(items[i].date) }) }
                 }
             } catch (e: Exception) {
                 // offline: leave the grid as it is
@@ -733,7 +733,9 @@ class MainActivity : AppCompatActivity() {
         val d = resources.displayMetrics.density
         val cols = 3
         val gap = (8 * d).toInt()
-        val inner = grid.width - grid.paddingStart - grid.paddingEnd
+        // Home may be hidden (Settings tab open): then width is 0, so work it out from the screen width
+        val inner = if (grid.width > 0) grid.width - grid.paddingStart - grid.paddingEnd
+            else resources.displayMetrics.widthPixels - (72 * d).toInt()
         if (inner <= 0) return
         val cellW = (inner - gap * (cols - 1)) / cols
         val cellH = cellW * 9 / 16
@@ -769,8 +771,8 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun historyLabel(date: String, index: Int): String {
-        if (index == 0) return getString(R.string.today)
+    private fun historyLabel(date: String): String {
+        if (date == Bing.day(0)) return getString(R.string.today)
         return try {
             val d = SimpleDateFormat("yyyyMMdd", Locale.US).parse(date)!!
             SimpleDateFormat("EEE d MMM", Locale.getDefault()).format(d)
@@ -843,7 +845,7 @@ class MainActivity : AppCompatActivity() {
         fun show(i: Int) {
             index = i
             val info = items[i]
-            caption.text = listOf(historyLabel(info.date, i), info.title, info.copyright)
+            caption.text = listOf(historyLabel(info.date), info.title, info.copyright)
                 .filter { it.isNotBlank() }.joinToString("\n")
             caption.visibility = View.VISIBLE
             dots.removeAllViews()
