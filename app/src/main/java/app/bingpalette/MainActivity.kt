@@ -140,9 +140,11 @@ class MainActivity : AppCompatActivity() {
 
         // Tap targets on the preview card
         previewImage.setOnClickListener {
+            // today's picture first, then swipe on to the days before
             val info = currentInfo
-            if (historyItems.isNotEmpty()) openViewer(0)
-            else if (info != null) { historyItems = listOf(info); viewerCache.clear(); currentBmp?.let { viewerCache[0] = it }; openViewer(0) }
+            val bmp = currentBmp
+            if (info != null && bmp != null && !viewerCache.containsKey(info.urlBase)) viewerCache[info.urlBase] = bmp
+            openViewer(viewerList(), 0)
         }
         previewSub.setOnClickListener { showMarketPicker() }
         val openPalette = View.OnClickListener {
@@ -259,6 +261,7 @@ class MainActivity : AppCompatActivity() {
         R.id.rowAdvanced to (R.id.subAdvanced to R.string.advanced),
         R.id.rowBackup to (R.id.subBackup to R.string.backup_title),
         R.id.rowLog to (R.id.subLog to R.string.run_log),
+        R.id.rowPrivacy to (R.id.subPrivacy to R.string.privacy_title),
         R.id.rowAbout to (R.id.subAbout to R.string.about_title),
     )
     private val ease = android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f)
@@ -400,6 +403,8 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         guideBuild?.invoke() // refresh the "service is on" line
         checkForUpdate(false)
+        // back from "Install unknown apps": continue the update if it's allowed now
+        pendingApk?.let { if (packageManager.canRequestPackageInstalls() && it.exists()) installApk(it) }
         refreshPause()
         if (PaletteService.instance != null) {
             statusTitle.text = getString(R.string.ready)
@@ -510,7 +515,12 @@ class MainActivity : AppCompatActivity() {
                     if (newer(tag, current) && (manual || prefs.getString("upd_skip", "") != tag)) {
                         findViewById<TextView>(R.id.updateText).text = getString(R.string.upd_text, tag.trimStart('v', 'V'), current)
                         findViewById<View>(R.id.updateDownload).setOnClickListener {
-                            try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } catch (e: Exception) {
+                            if (url.endsWith(".apk")) {
+                                downloadUpdate(url)
+                            } else try {
+                                // release without an APK: open its page instead
+                                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                            } catch (e: Exception) {
                                 Toast.makeText(this, getString(R.string.no_browser), Toast.LENGTH_SHORT).show()
                             }
                         }
@@ -529,6 +539,108 @@ class MainActivity : AppCompatActivity() {
                 if (manual) runOnUiThread { Toast.makeText(this, getString(R.string.upd_failed), Toast.LENGTH_SHORT).show() }
             }
         }.start()
+    }
+
+    // ---------------------------------------------------------------- in-app update (download + Android installer)
+
+    private var downloading = false
+    private var pendingApk: java.io.File? = null
+
+    private fun downloadUpdate(url: String) {
+        if (downloading) return
+        downloading = true
+        val bar = findViewById<com.google.android.material.progressindicator.LinearProgressIndicator>(R.id.updateProgress)
+        val text = findViewById<TextView>(R.id.updateText)
+        val btn = findViewById<View>(R.id.updateDownload)
+        btn.isEnabled = false
+        bar.isIndeterminate = true
+        bar.visibility = View.VISIBLE
+        text.text = getString(R.string.upd_downloading, 0)
+        Thread {
+            try {
+                val dir = java.io.File(cacheDir, "updates")
+                dir.mkdirs()
+                val f = java.io.File(dir, "BingPalette-update.apk")
+                val c = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+                c.setRequestProperty("User-Agent", "BingPalette")
+                c.instanceFollowRedirects = true // GitHub sends the file from another address
+                c.connectTimeout = 15000
+                c.readTimeout = 30000
+                try {
+                    if (c.responseCode !in 200..299) throw RuntimeException("HTTP ${c.responseCode}")
+                    val total = c.contentLengthLong
+                    c.inputStream.use { input ->
+                        f.outputStream().use { out ->
+                            val buf = ByteArray(64 * 1024)
+                            var done = 0L
+                            var last = -1
+                            while (true) {
+                                val n = input.read(buf)
+                                if (n < 0) break
+                                out.write(buf, 0, n)
+                                done += n
+                                if (total > 0) {
+                                    val p = (done * 100 / total).toInt().coerceIn(0, 100)
+                                    if (p != last) {
+                                        last = p
+                                        runOnUiThread {
+                                            if (!isDestroyed) {
+                                                if (bar.isIndeterminate) bar.isIndeterminate = false
+                                                bar.setProgressCompat(p, true)
+                                                text.text = getString(R.string.upd_downloading, p)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (total > 0 && f.length() != total) throw RuntimeException("incomplete")
+                } finally {
+                    c.disconnect()
+                }
+                runOnUiThread {
+                    downloading = false
+                    if (isDestroyed) return@runOnUiThread
+                    bar.visibility = View.GONE
+                    btn.isEnabled = true
+                    installApk(f)
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    downloading = false
+                    if (isDestroyed) return@runOnUiThread
+                    bar.visibility = View.GONE
+                    btn.isEnabled = true
+                    text.text = getString(R.string.upd_dl_failed)
+                }
+            }
+        }.start()
+    }
+
+    /** Hands the APK to Android's installer. First time: Android asks to allow installs from this app. */
+    private fun installApk(f: java.io.File) {
+        if (!packageManager.canRequestPackageInstalls()) {
+            pendingApk = f
+            Toast.makeText(this, getString(R.string.upd_allow), Toast.LENGTH_LONG).show()
+            try {
+                startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+            } catch (e: Exception) {
+                startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES))
+            }
+            return
+        }
+        pendingApk = null
+        try {
+            val uri = FileProvider.getUriForFile(this, "$packageName.files", f)
+            startActivity(
+                Intent(Intent.ACTION_VIEW)
+                    .setDataAndType(uri, "application/vnd.android.package-archive")
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        } catch (e: Exception) {
+            findViewById<TextView>(R.id.updateText).text = getString(R.string.upd_dl_failed)
+        }
     }
 
     // ---------------------------------------------------------------- first-start setup guide
@@ -696,15 +808,18 @@ class MainActivity : AppCompatActivity() {
     // ---------------------------------------------------------------- last 7 days + full-screen viewer
 
     private var historyItems: List<Bing.Info> = emptyList()
-    private val viewerCache = HashMap<Int, Bitmap>()
+    private val viewerCache = HashMap<String, Bitmap>() // key: Bing.Info.urlBase
+
+    /** What the viewer can swipe through: today's picture, then the 7 days before. */
+    private fun viewerList(): List<Bing.Info> = listOfNotNull(currentInfo) + historyItems
     private var mainColour: Int? = null
 
-    /** "Last 7 days": a grid of the past week's Bing images; tap one to view it full screen. */
+    /** "Last 7 days": a grid of the 7 days before today (today is the big picture above); tap one to view it full screen. */
     private fun loadHistory(mkt: String) {
         val grid = findViewById<LinearLayout>(R.id.historyGrid)
         Thread {
             try {
-                val items = Bing.list(mkt, 7)
+                val items = Bing.list(mkt, 8).drop(1) // Bing keeps 8; the first one is today
                 val thumbs = items.map { info ->
                     try {
                         val b = Bing.image(info, "320x240")
@@ -755,7 +870,7 @@ class MainActivity : AppCompatActivity() {
             iv.clipToOutline = true
             iv.background = GradientDrawable().apply { cornerRadius = 12 * d; setColor(Color.DKGRAY) }
             iv.contentDescription = label
-            iv.setOnClickListener { openViewer(i) }
+            iv.setOnClickListener { openViewer(viewerList(), i + if (currentInfo != null) 1 else 0) }
             col.addView(iv, LinearLayout.LayoutParams(cellW, cellH))
             val tv = TextView(this)
             tv.text = label
@@ -785,11 +900,10 @@ class MainActivity : AppCompatActivity() {
     private fun pickMain(pal: Palette): Int = ColorUtil.pickMain(pal)
 
     /**
-     * Full-screen viewer for [historyItems], starting at [start]. Pinch to zoom, double-tap,
+     * Full-screen viewer for [items], starting at [start]. Pinch to zoom, double-tap,
      * swipe left / right for the other days, tap to close.
      */
-    private fun openViewer(start: Int) {
-        val items = historyItems
+    private fun openViewer(items: List<Bing.Info>, start: Int) {
         if (items.isEmpty()) return
         var index = start.coerceIn(0, items.size - 1)
         val d = resources.displayMetrics.density
@@ -859,7 +973,7 @@ class MainActivity : AppCompatActivity() {
                 dp.marginStart = (3 * d).toInt(); dp.marginEnd = (3 * d).toInt()
                 dots.addView(dot, dp)
             }
-            val cached = viewerCache[i]
+            val cached = viewerCache[info.urlBase]
             if (cached != null) {
                 img.setImageBitmap(cached)
             } else {
@@ -869,7 +983,7 @@ class MainActivity : AppCompatActivity() {
                         val b = Bing.image(info, "1920x1080")
                         val bmp = BitmapFactory.decodeByteArray(b, 0, b.size)
                         runOnUiThread {
-                            if (bmp != null) viewerCache[i] = bmp
+                            if (bmp != null) viewerCache[info.urlBase] = bmp
                             if (dialog.isShowing && index == i) img.setImageBitmap(bmp)
                         }
                     } catch (e: Exception) {
@@ -887,7 +1001,7 @@ class MainActivity : AppCompatActivity() {
         }
         download.setOnClickListener { downloadImage(items[index]) }
         share.setOnClickListener {
-            val bmp = viewerCache[index]
+            val bmp = viewerCache[items[index].urlBase]
             if (bmp != null) shareImage(bmp, items[index])
             else Toast.makeText(this, getString(R.string.image_not_loaded), Toast.LENGTH_SHORT).show()
         }

@@ -159,12 +159,12 @@
     <string name="privacy_title">Privacy</string>
     <string name="sub_privacy">Quali dati usa l\'app e perché</string>
     <string name="about_title">Informazioni sull\'app</string>
-    <string name="sub_about">Versione, privacy, funzionamento</string>
+    <string name="sub_about">Versione, funzionamento, codice sorgente</string>
     <string name="privacy_text">Bing Palette non raccoglie dati personali e non ha pubblicità, account o tracciamento.\n\n• Internet: solo per scaricare l\'immagine del giorno di Bing e la sua descrizione da bing.com.\n\n• Servizio di accessibilità: usato solo mentre è aperto Impostazioni > Sfondo e stile > Tavolozza colori, per toccare l\'interruttore della tavolozza, un colore e Applica. Non legge nulla nelle altre schermate.\n\n• Screenshot: solo della pagina Tavolozza colori, per leggere i colori per la scelta automatica. Vengono elaborati sul telefono e mai salvati, tranne quando avvii tu la diagnosi (salvata in Download/BingPalette).\n\n• Notifiche: mostrano il risultato di un\'esecuzione, nulla viene inviato.\n\n• Impostazioni e registro restano sul telefono. Un file di backup viene scritto solo dove scegli di salvarlo.\n\n• Le immagini scaricate vengono salvate in Pictures/BingPalette solo quando tocchi Scarica.</string>
     <string name="cover_step">Passo %1$d di %2$d</string>
     <string name="upd_title">Aggiornamento disponibile</string>
     <string name="upd_text">È disponibile la versione %1$s (installata: %2$s).</string>
-    <string name="upd_download">Scarica</string>
+    <string name="upd_download">Aggiorna</string>
     <string name="upd_later">Più tardi</string>
     <string name="upd_check">Cerca aggiornamenti</string>
     <string name="upd_latest">Hai già l\'ultima versione</string>
@@ -219,4 +219,7 @@
     <string name="col_copy">Copia</string>
     <string name="col_copied">%1$s copiato</string>
     <string name="col_open">Tavolozza dei colori</string>
+    <string name="upd_downloading">Download in corso… %1$d%%</string>
+    <string name="upd_dl_failed">Download non riuscito. Controlla la connessione e riprova.</string>
+    <string name="upd_allow">Consenti a Bing Palette di installare app, poi torna all\'app.</string>
 </resources>
