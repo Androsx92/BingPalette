@@ -11,7 +11,7 @@
     <string name="status_on">Servizio di accessibilità attivo</string>
     <string name="loading">Caricamento…</string>
     <string name="loading_toast">Caricamento…</string>
-    <string name="last7">Ultimi 7 giorni</string>
+    <string name="last7">Ultimi 6 giorni</string>
     <string name="today">Oggi</string>
     <string name="settings">Impostazioni</string>
     <string name="schedule">Pianificazione</string>
@@ -222,4 +222,5 @@
     <string name="upd_downloading">Download in corso… %1$d%%</string>
     <string name="upd_dl_failed">Download non riuscito. Controlla la connessione e riprova.</string>
     <string name="upd_allow">Consenti a Bing Palette di installare app, poi torna all\'app.</string>
+    <string name="icon_you">Material You</string>
 </resources>

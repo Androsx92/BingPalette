@@ -11,7 +11,7 @@
     <string name="status_on">Bedienungshilfen-Dienst ist aktiv</string>
     <string name="loading">Lädt …</string>
     <string name="loading_toast">Lädt …</string>
-    <string name="last7">Letzte 7 Tage</string>
+    <string name="last7">Letzte 6 Tage</string>
     <string name="today">Heute</string>
     <string name="settings">Einstellungen</string>
     <string name="schedule">Zeitplan</string>
@@ -222,4 +222,5 @@
     <string name="upd_downloading">Wird heruntergeladen … %1$d%%</string>
     <string name="upd_dl_failed">Download fehlgeschlagen. Prüfe die Verbindung und versuche es erneut.</string>
     <string name="upd_allow">Erlaube Bing Palette, Apps zu installieren, und kehre dann zur App zurück.</string>
+    <string name="icon_you">Material You</string>
 </resources>

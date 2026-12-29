@@ -814,12 +814,12 @@ class MainActivity : AppCompatActivity() {
     private fun viewerList(): List<Bing.Info> = listOfNotNull(currentInfo) + historyItems
     private var mainColour: Int? = null
 
-    /** "Last 7 days": a grid of the 7 days before today (today is the big picture above); tap one to view it full screen. */
+    /** "Last 7 days": a grid of the 7 days before today (today is the big picture above); 6 fill the 3-column grid; tap one to view it full screen. */
     private fun loadHistory(mkt: String) {
         val grid = findViewById<LinearLayout>(R.id.historyGrid)
         Thread {
             try {
-                val items = Bing.list(mkt, 8).drop(1) // Bing keeps 8; the first one is today
+                val items = Bing.list(mkt, 7).drop(1) // the 6 days before today (the first one is today); 6 fills the 3-column grid
                 val thumbs = items.map { info ->
                     try {
                         val b = Bing.image(info, "320x240")
@@ -1197,14 +1197,14 @@ class MainActivity : AppCompatActivity() {
             if (prefs.getBoolean("automatch", true)) 1 else 0
         )
 
-        // App icon: 0 Auto, 1 Light, 2 Dark, 3 Classic = enable one launcher alias
+        // App icon: 0 Auto, 1 Light, 2 Dark, 3 Classic, 4 Material You = enable one launcher alias
         if (!prefs.contains("icon_mode")) {
             val m = if (prefs.getBoolean("icon_dark", false)) 2 else 0
             prefs.edit().putInt("icon_mode", m).apply()
         }
-        val iconIds = listOf(R.id.chipIconAuto, R.id.chipIconLight, R.id.chipIconDark, R.id.chipIconClassic)
+        val iconIds = listOf(R.id.chipIconAuto, R.id.chipIconLight, R.id.chipIconDark, R.id.chipIconClassic, R.id.chipIconYou)
         val iconGroup = findViewById<ChipGroup>(R.id.iconGroup)
-        iconGroup.check(iconIds[prefs.getInt("icon_mode", 0).coerceIn(0, 3)])
+        iconGroup.check(iconIds[prefs.getInt("icon_mode", 0).coerceIn(0, iconIds.size - 1)])
         iconGroup.setOnCheckedStateChangeListener { _, ids ->
             val m = iconIds.indexOf(ids.firstOrNull())
             if (m < 0 || m == prefs.getInt("icon_mode", 0)) return@setOnCheckedStateChangeListener
@@ -1255,9 +1255,9 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private val iconAliases = listOf("LauncherLight", "LauncherLightFixed", "LauncherDark", "LauncherClassic")
+    private val iconAliases = listOf("LauncherLight", "LauncherLightFixed", "LauncherDark", "LauncherClassic", "LauncherYou")
 
-    /** mode: 0 Auto, 1 Light, 2 Dark, 3 Classic. ".LauncherLight" is the Auto one (kept for older installs). */
+    /** mode: 0 Auto, 1 Light, 2 Dark, 3 Classic, 4 Material You. ".LauncherLight" is the Auto one (kept for older installs). */
     private fun setLauncherIcon(mode: Int) {
         val pm = packageManager
         val on = android.content.ComponentName(packageName, "app.bingpalette." + iconAliases[mode])
