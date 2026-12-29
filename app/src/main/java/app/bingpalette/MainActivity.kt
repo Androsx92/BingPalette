@@ -139,7 +139,11 @@ class MainActivity : AppCompatActivity() {
         dotRow = findViewById(R.id.dotRow)
 
         // Tap targets on the preview card
-        previewImage.setOnClickListener { showImageDialog() }
+        previewImage.setOnClickListener {
+            val info = currentInfo
+            if (historyItems.isNotEmpty()) openViewer(0)
+            else if (info != null) { historyItems = listOf(info); viewerCache.clear(); currentBmp?.let { viewerCache[0] = it }; openViewer(0) }
+        }
         previewSub.setOnClickListener { showMarketPicker() }
         val openPalette = View.OnClickListener {
             val svc = PaletteService.instance
@@ -149,8 +153,9 @@ class MainActivity : AppCompatActivity() {
                 svc.openPalettePage()
             }
         }
-        dotMain.setOnClickListener(openPalette)
-        dotMainLabel.setOnClickListener(openPalette)
+        val mainInfo = View.OnClickListener { mainColour?.let { showColourInfo(it, true, openPalette) } }
+        dotMain.setOnClickListener(mainInfo)
+        dotMainLabel.setOnClickListener(mainInfo)
 
         setupSubPages()
         bindChips(R.id.fitGroup, "wp_fit", listOf(R.id.chipFitFixed, R.id.chipFitScroll), 0)
@@ -254,7 +259,6 @@ class MainActivity : AppCompatActivity() {
         R.id.rowAdvanced to (R.id.subAdvanced to R.string.advanced),
         R.id.rowBackup to (R.id.subBackup to R.string.backup_title),
         R.id.rowLog to (R.id.subLog to R.string.run_log),
-        R.id.rowPrivacy to (R.id.subPrivacy to R.string.privacy_title),
         R.id.rowAbout to (R.id.subAbout to R.string.about_title),
     )
     private val ease = android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f)
@@ -409,8 +413,25 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.setupCard).visibility =
             if (PaletteService.instance == null) View.VISIBLE else View.GONE
         tintStatusCard(PaletteService.instance != null)
+        // Settings: the status card only shows when something needs to be done
+        findViewById<View>(R.id.statusCard).visibility =
+            if (PaletteService.instance == null) View.VISIBLE else View.GONE
+        PaletteService.runListener = { r ->
+            showProgress(r)
+            if (!r) loadPreview() // a run just finished: show the new picture and colours
+        }
+        showProgress(PaletteService.instance?.isRunning == true)
         refreshLog()
         loadPreview()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        PaletteService.runListener = null
+    }
+
+    private fun showProgress(on: Boolean) {
+        findViewById<View>(R.id.runProgress).visibility = if (on) View.VISIBLE else View.GONE
     }
 
     private fun refreshLog() {
@@ -672,9 +693,15 @@ class MainActivity : AppCompatActivity() {
     }
 
 
-    /** "Last 7 days": thumbnails of the past week's Bing images; tap one to view / download it. */
+    // ---------------------------------------------------------------- last 7 days + full-screen viewer
+
+    private var historyItems: List<Bing.Info> = emptyList()
+    private val viewerCache = HashMap<Int, Bitmap>()
+    private var mainColour: Int? = null
+
+    /** "Last 7 days": a grid of the past week's Bing images; tap one to view it full screen. */
     private fun loadHistory(mkt: String) {
-        val row = findViewById<LinearLayout>(R.id.historyRow)
+        val grid = findViewById<LinearLayout>(R.id.historyGrid)
         Thread {
             try {
                 val items = Bing.list(mkt, 7)
@@ -688,34 +715,58 @@ class MainActivity : AppCompatActivity() {
                 }
                 runOnUiThread {
                     if (isDestroyed) return@runOnUiThread
-                    row.removeAllViews()
-                    val d = resources.displayMetrics.density
-                    items.forEachIndexed { i, info ->
-                        val bmp = thumbs[i] ?: return@forEachIndexed
-                        val col = LinearLayout(this)
-                        col.orientation = LinearLayout.VERTICAL
-                        val iv = ImageView(this)
-                        iv.scaleType = ImageView.ScaleType.CENTER_CROP
-                        iv.setImageBitmap(bmp)
-                        iv.clipToOutline = true
-                        iv.background = GradientDrawable().apply { cornerRadius = 16 * d; setColor(Color.DKGRAY) }
-                        iv.setOnClickListener { openHistoryImage(info) }
-                        col.addView(iv, LinearLayout.LayoutParams((150 * d).toInt(), (100 * d).toInt()))
-                        val label = TextView(this)
-                        label.text = historyLabel(info.date, i)
-                        label.textSize = 12f
-                        label.setTextColor(previewSub.currentTextColor)
-                        label.setPadding(0, (4 * d).toInt(), 0, 0)
-                        col.addView(label)
-                        val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-                        lp.marginEnd = (12 * d).toInt()
-                        row.addView(col, lp)
-                    }
+                    // only pictures whose thumbnail loaded, so positions match in the viewer
+                    val ok = items.indices.filter { thumbs[it] != null }
+                    historyItems = ok.map { items[it] }
+                    viewerCache.clear()
+                    grid.post { fillGrid(grid, ok.map { i -> thumbs[i]!! to historyLabel(items[i].date, i) }) }
                 }
             } catch (e: Exception) {
-                // offline: leave the row as it is
+                // offline: leave the grid as it is
             }
         }.start()
+    }
+
+    /** 3 columns, 16:9 thumbnails with the date underneath. */
+    private fun fillGrid(grid: LinearLayout, cells: List<Pair<Bitmap, String>>) {
+        grid.removeAllViews()
+        val d = resources.displayMetrics.density
+        val cols = 3
+        val gap = (8 * d).toInt()
+        val inner = grid.width - grid.paddingStart - grid.paddingEnd
+        if (inner <= 0) return
+        val cellW = (inner - gap * (cols - 1)) / cols
+        val cellH = cellW * 9 / 16
+        var row: LinearLayout? = null
+        cells.forEachIndexed { i, (bmp, label) ->
+            if (i % cols == 0) {
+                row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                val rp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                if (i > 0) rp.topMargin = gap
+                grid.addView(row, rp)
+            }
+            val col = LinearLayout(this)
+            col.orientation = LinearLayout.VERTICAL
+            val iv = ImageView(this)
+            iv.scaleType = ImageView.ScaleType.CENTER_CROP
+            iv.setImageBitmap(bmp)
+            iv.clipToOutline = true
+            iv.background = GradientDrawable().apply { cornerRadius = 12 * d; setColor(Color.DKGRAY) }
+            iv.contentDescription = label
+            iv.setOnClickListener { openViewer(i) }
+            col.addView(iv, LinearLayout.LayoutParams(cellW, cellH))
+            val tv = TextView(this)
+            tv.text = label
+            tv.textSize = 12f
+            tv.maxLines = 1
+            tv.ellipsize = android.text.TextUtils.TruncateAt.END
+            tv.setTextColor(previewSub.currentTextColor)
+            tv.setPadding(0, (4 * d).toInt(), 0, 0)
+            col.addView(tv)
+            val lp = LinearLayout.LayoutParams(cellW, ViewGroup.LayoutParams.WRAP_CONTENT)
+            if (i % cols != 0) lp.marginStart = gap
+            row!!.addView(col, lp)
+        }
     }
 
     private fun historyLabel(date: String, index: Int): String {
@@ -728,95 +779,126 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun openHistoryImage(info: Bing.Info) {
-        Toast.makeText(this, getString(R.string.loading_toast), Toast.LENGTH_SHORT).show()
-        Thread {
-            try {
-                val b = Bing.image(info, "1366x768")
-                val bmp = BitmapFactory.decodeByteArray(b, 0, b.size)
-                runOnUiThread { if (!isDestroyed) showImageDialog(bmp, info) }
-            } catch (e: Exception) {
-                runOnUiThread { Toast.makeText(this, getString(R.string.couldnt_load), Toast.LENGTH_SHORT).show() }
-            }
-        }.start()
-    }
-
     /** Most common colour, but favouring colourful ones over pale or near-black areas. */
     private fun pickMain(pal: Palette): Int = ColorUtil.pickMain(pal)
 
-    private fun showImageDialog(bmp: Bitmap? = currentBmp, info: Bing.Info? = currentInfo) {
-        if (bmp == null) {
-            Toast.makeText(this, getString(R.string.image_not_loaded), Toast.LENGTH_SHORT).show()
-            return
-        }
+    /**
+     * Full-screen viewer for [historyItems], starting at [start]. Pinch to zoom, double-tap,
+     * swipe left / right for the other days, tap to close.
+     */
+    private fun openViewer(start: Int) {
+        val items = historyItems
+        if (items.isEmpty()) return
+        var index = start.coerceIn(0, items.size - 1)
         val d = resources.displayMetrics.density
         val dialog = Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
         val frame = FrameLayout(this)
         frame.setBackgroundColor(Color.BLACK)
         val img = ZoomImageView(this)
-        img.setImageBitmap(bmp)
         img.onTap = { dialog.dismiss() }
         frame.addView(img, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
-        // Caption: title + description of the image (hidden while zoomed in)
-        val captionText = listOfNotNull(info?.title, info?.copyright).filter { it.isNotBlank() }.joinToString("\n")
-        if (captionText.isNotEmpty()) {
-            val caption = TextView(this)
-            caption.text = captionText
-            caption.setTextColor(Color.WHITE)
-            caption.textSize = 14f
-            val cp = (12 * d).toInt()
-            caption.setPadding(cp, cp, cp, cp)
-            caption.background = GradientDrawable().apply {
-                setColor(Color.parseColor("#99000000"))
-                cornerRadius = 16 * d
-            }
-            val clp = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM)
-            clp.leftMargin = (16 * d).toInt()
-            clp.rightMargin = (16 * d).toInt()
-            clp.bottomMargin = (124 * d).toInt()
-            frame.addView(caption, clp)
-            img.onZoomChanged = { zoomed -> caption.visibility = if (zoomed) View.GONE else View.VISIBLE }
+        // Caption: date, title and description (hidden while zoomed in)
+        val caption = TextView(this)
+        caption.setTextColor(Color.WHITE)
+        caption.textSize = 14f
+        val cp = (12 * d).toInt()
+        caption.setPadding(cp, cp, cp, cp)
+        caption.background = GradientDrawable().apply {
+            setColor(Color.parseColor("#99000000"))
+            cornerRadius = 16 * d
         }
+        val clp = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM)
+        clp.leftMargin = (16 * d).toInt()
+        clp.rightMargin = (16 * d).toInt()
+        clp.bottomMargin = (124 * d).toInt()
+        frame.addView(caption, clp)
+        img.onZoomChanged = { zoomed -> caption.visibility = if (zoomed) View.GONE else View.VISIBLE }
+
+        // Page dots
+        val dots = LinearLayout(this)
+        dots.gravity = Gravity.CENTER
+        val dlp = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
+        dlp.bottomMargin = (104 * d).toInt()
+        frame.addView(dots, dlp)
 
         val row = LinearLayout(this)
         row.orientation = LinearLayout.HORIZONTAL
         row.gravity = Gravity.CENTER
         val download = MaterialButton(this)
         download.text = getString(R.string.btn_download)
-        download.setOnClickListener { downloadImage(info) }
-        val close = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
-        close.text = getString(R.string.btn_close)
-        close.setOnClickListener { dialog.dismiss() }
-        val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        lp.marginEnd = (12 * d).toInt()
         val share = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
         share.text = getString(R.string.btn_share)
-        share.setOnClickListener { shareImage(bmp, info) }
-        val lp2 = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        lp2.marginEnd = (12 * d).toInt()
+        val use = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
+        use.text = getString(R.string.use_image)
+        val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        lp.marginEnd = (12 * d).toInt()
         row.addView(download, lp)
-        row.addView(share, lp2)
-        if (info != null && info !== currentInfo) {
-            val use = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
-            use.text = getString(R.string.use_image)
-            use.setOnClickListener {
-                val svc = PaletteService.instance
-                if (svc == null) {
-                    Toast.makeText(this, getString(R.string.need_service), Toast.LENGTH_LONG).show()
-                } else {
-                    Toast.makeText(this, getString(R.string.use_image_toast), Toast.LENGTH_SHORT).show()
-                    dialog.dismiss()
-                    svc.runWith(info)
-                }
-            }
-            row.addView(use)
-        } else {
-            row.addView(close)
-        }
+        row.addView(share, LinearLayout.LayoutParams(lp))
+        row.addView(use)
         val rlp = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
         rlp.bottomMargin = (48 * d).toInt()
         frame.addView(row, rlp)
+
+        fun show(i: Int) {
+            index = i
+            val info = items[i]
+            caption.text = listOf(historyLabel(info.date, i), info.title, info.copyright)
+                .filter { it.isNotBlank() }.joinToString("\n")
+            caption.visibility = View.VISIBLE
+            dots.removeAllViews()
+            if (items.size > 1) for (k in items.indices) {
+                val dot = View(this)
+                dot.background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(if (k == i) Color.WHITE else Color.parseColor("#66FFFFFF"))
+                }
+                val dp = LinearLayout.LayoutParams((7 * d).toInt(), (7 * d).toInt())
+                dp.marginStart = (3 * d).toInt(); dp.marginEnd = (3 * d).toInt()
+                dots.addView(dot, dp)
+            }
+            val cached = viewerCache[i]
+            if (cached != null) {
+                img.setImageBitmap(cached)
+            } else {
+                img.setImageBitmap(null)
+                Thread {
+                    try {
+                        val b = Bing.image(info, "1920x1080")
+                        val bmp = BitmapFactory.decodeByteArray(b, 0, b.size)
+                        runOnUiThread {
+                            if (bmp != null) viewerCache[i] = bmp
+                            if (dialog.isShowing && index == i) img.setImageBitmap(bmp)
+                        }
+                    } catch (e: Exception) {
+                        runOnUiThread {
+                            if (dialog.isShowing && index == i) Toast.makeText(this, getString(R.string.couldnt_load), Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }.start()
+            }
+        }
+
+        img.onSwipe = { dir ->
+            val n = index + dir
+            if (n in items.indices) show(n)
+        }
+        download.setOnClickListener { downloadImage(items[index]) }
+        share.setOnClickListener {
+            val bmp = viewerCache[index]
+            if (bmp != null) shareImage(bmp, items[index])
+            else Toast.makeText(this, getString(R.string.image_not_loaded), Toast.LENGTH_SHORT).show()
+        }
+        use.setOnClickListener {
+            val svc = PaletteService.instance
+            if (svc == null) {
+                Toast.makeText(this, getString(R.string.need_service), Toast.LENGTH_LONG).show()
+            } else {
+                Toast.makeText(this, getString(R.string.use_image_toast), Toast.LENGTH_SHORT).show()
+                dialog.dismiss()
+                svc.runWith(items[index])
+            }
+        }
 
         dialog.setContentView(frame)
         // Really full screen: draw behind the status / navigation bars and the camera cut-out
@@ -824,19 +906,55 @@ class MainActivity : AppCompatActivity() {
             WindowCompat.setDecorFitsSystemWindows(w, false)
             w.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.BLACK))
             w.addFlags(android.view.WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
-            val lp = w.attributes
-            lp.layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-            w.attributes = lp
+            val wlp = w.attributes
+            wlp.layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            w.attributes = wlp
             w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             w.statusBarColor = Color.BLACK
             w.navigationBarColor = Color.BLACK
         }
+        show(index)
         dialog.show()
         dialog.window?.let { w ->
             val c = WindowCompat.getInsetsController(w, frame)
             c.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             c.hide(WindowInsetsCompat.Type.systemBars())
         }
+    }
+
+    /** Tap on a colour dot: the colour, its hex code (copy), and for the main colour what auto-match did last. */
+    private fun showColourInfo(colour: Int, isMain: Boolean, openPalette: View.OnClickListener?) {
+        val d = resources.displayMetrics.density
+        val hex = ColorUtil.hex(colour)
+        val box = LinearLayout(this)
+        box.orientation = LinearLayout.VERTICAL
+        box.gravity = Gravity.CENTER_HORIZONTAL
+        val pad = (24 * d).toInt()
+        box.setPadding(pad, (16 * d).toInt(), pad, 0)
+        val swatch = View(this)
+        swatch.background = oval(colour)
+        box.addView(swatch, LinearLayout.LayoutParams((72 * d).toInt(), (72 * d).toInt()))
+        val text = TextView(this)
+        val lines = ArrayList<String>()
+        lines.add(getString(if (isMain) R.string.col_main_info else R.string.col_other_info))
+        if (isMain) prefs.getString("last_pick", null)?.let { lines.add(getString(R.string.col_last_pick, it)) }
+        text.text = lines.joinToString("\n\n")
+        text.textSize = 15f
+        text.setTextColor(themeColor(com.google.android.material.R.attr.colorOnSurfaceVariant))
+        val tlp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        tlp.topMargin = (16 * d).toInt()
+        box.addView(text, tlp)
+        val b = MaterialAlertDialogBuilder(this)
+            .setTitle(hex)
+            .setView(box)
+            .setPositiveButton(getString(R.string.btn_close), null)
+            .setNegativeButton(getString(R.string.col_copy)) { _, _ ->
+                val cm = getSystemService(android.content.ClipboardManager::class.java)
+                cm?.setPrimaryClip(android.content.ClipData.newPlainText("colour", hex))
+                Toast.makeText(this, getString(R.string.col_copied, hex), Toast.LENGTH_SHORT).show()
+            }
+        if (openPalette != null) b.setNeutralButton(getString(R.string.col_open)) { _, _ -> openPalette.onClick(dotMain) }
+        b.show()
     }
 
     private fun downloadImage(info: Bing.Info? = currentInfo) {
@@ -888,6 +1006,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showColours(main: Int, others: List<Int>) {
+        mainColour = main
         dotMain.background = oval(main)
         dotMainLabel.text = getString(R.string.dominant, 0xFFFFFF and main)
         dotRow.removeAllViews()
@@ -898,6 +1017,7 @@ class MainActivity : AppCompatActivity() {
             lp.marginStart = (6 * d).toInt()
             v.layoutParams = lp
             v.background = oval(c)
+            v.setOnClickListener { showColourInfo(c, false, null) }
             dotRow.addView(v)
         }
     }

@@ -11,7 +11,18 @@ object Bing {
     fun info(mkt: String): Info {
         val json = JSONObject(String(get("https://www.bing.com/HPImageArchive.aspx?format=js&idx=0&n=1&mkt=$mkt")))
         val img = json.getJSONArray("images").getJSONObject(0)
-        return Info(img.getString("urlbase"), img.optString("title"), img.optString("copyright"), img.optString("enddate"))
+        return Info(img.getString("urlbase"), img.optString("title"), img.optString("copyright"), day(0))
+    }
+
+    /**
+     * Date of the n-th image, counted back from today (yyyyMMdd). Bing's own start/end dates depend on the
+     * region's time zone and are often a day off for us, so the newest image is "today", the next one
+     * "yesterday", and so on - the same as the app shows it.
+     */
+    fun day(back: Int): String {
+        val c = java.util.Calendar.getInstance()
+        c.add(java.util.Calendar.DAY_OF_YEAR, -back)
+        return java.text.SimpleDateFormat("yyyyMMdd", Locale.US).format(c.time)
     }
 
     /** The last [n] images (newest first, max 8), Bing keeps about a week. */
@@ -20,7 +31,7 @@ object Bing {
         val arr = json.getJSONArray("images")
         return (0 until arr.length()).map { i ->
             val img = arr.getJSONObject(i)
-            Info(img.getString("urlbase"), img.optString("title"), img.optString("copyright"), img.optString("enddate"))
+            Info(img.getString("urlbase"), img.optString("title"), img.optString("copyright"), day(i))
         }
     }
 

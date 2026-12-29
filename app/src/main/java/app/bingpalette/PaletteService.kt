@@ -60,6 +60,12 @@ class PaletteService : AccessibilityService() {
         @Volatile
         var instance: PaletteService? = null
 
+        /** Called on the main thread when a run starts (true) or ends (false); used by the progress line on Home. */
+        var runListener: ((Boolean) -> Unit)? = null
+
+        /** Wait this long after folding / unfolding before touching the wallpaper. */
+        private const val SETTLE_MS = 5000L
+
         // Labels as they appear in Samsung One UI, one set per phone language.
         // "marker" = a text that only exists on the Colour palette page.
         private class Labels(
@@ -93,6 +99,15 @@ class PaletteService : AccessibilityService() {
 
     private val main = Handler(Looper.getMainLooper())
     private var running = false
+        set(v) {
+            val changed = field != v
+            field = v
+            if (changed) main.post { runListener?.invoke(v) }
+        }
+    val isRunning get() = running
+    private var lastFoldAt = 0L
+    private var lastScreen: String? = null
+    private fun settled() = SystemClock.elapsedRealtime() - lastFoldAt >= SETTLE_MS
     private var lastAttemptAt = 0L
     private var runState = "cover"
     /** An image picked from "Last 7 days": used instead of today's on the next run. */
@@ -137,21 +152,33 @@ class PaletteService : AccessibilityService() {
 
     private val unlockReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
+            if (!settled()) {
+                // just folded / unfolded: let the screen settle first, foldCheck does the rest
+                main.removeCallbacks(foldCheck)
+                main.postDelayed(foldCheck, SETTLE_MS - (SystemClock.elapsedRealtime() - lastFoldAt) + 100)
+                return
+            }
             if (shouldRun()) runNow(manual = false) else main.postDelayed({ checkDim() }, 1500)
         }
     }
 
-    private val foldCheck = Runnable {
-        val km = getSystemService(KeyguardManager::class.java)
-        val pm = getSystemService(PowerManager::class.java)
-        if (!running && pm.isInteractive && !km.isKeyguardLocked) {
-            if (shouldRun()) runNow(manual = false) else checkDim()
+    private val foldCheck: Runnable = object : Runnable {
+        override fun run() {
+            if (!settled()) {
+                main.postDelayed(this, SETTLE_MS - (SystemClock.elapsedRealtime() - lastFoldAt) + 100)
+                return
+            }
+            val km = getSystemService(KeyguardManager::class.java)
+            val pm = getSystemService(PowerManager::class.java)
+            if (!running && pm.isInteractive && !km.isKeyguardLocked) {
+                if (shouldRun()) runNow(manual = false) else checkDim()
+            }
         }
     }
 
     /** Each screen of a foldable has its own wallpaper: after folding / unfolding, fix this screen's dimming if needed. */
     private fun checkDim() {
-        if (running) return
+        if (running || !settled()) return
         val p = prefs()
         if (p.getInt("wp_mode", 0) == 1) return
         val want = p.getBoolean("night_dim", false) && isNight()
@@ -162,8 +189,17 @@ class PaletteService : AccessibilityService() {
         override fun onDisplayAdded(displayId: Int) {}
         override fun onDisplayRemoved(displayId: Int) {}
         override fun onDisplayChanged(displayId: Int) {
-            main.removeCallbacks(foldCheck)
-            main.postDelayed(foldCheck, 2500)
+            val st = screenState()
+            if (st != lastScreen) {
+                // folded or unfolded: wait until the screen has been stable for a few seconds
+                lastScreen = st
+                lastFoldAt = SystemClock.elapsedRealtime()
+                main.removeCallbacks(foldCheck)
+                main.postDelayed(foldCheck, SETTLE_MS)
+            } else if (settled()) {
+                main.removeCallbacks(foldCheck)
+                main.postDelayed(foldCheck, 2500)
+            }
         }
     }
 
@@ -177,6 +213,7 @@ class PaletteService : AccessibilityService() {
         }
         (getSystemService(DISPLAY_SERVICE) as DisplayManager).registerDisplayListener(displayListener, main)
         lastNight = isNight()
+        lastScreen = screenState()
     }
 
     private fun isNight() = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
@@ -354,6 +391,7 @@ class PaletteService : AccessibilityService() {
     private fun setStatic(file: File, flags: Int = targetFlags()) {
         val dim = prefs().getBoolean("night_dim", false) && isNight()
         val out = File(cacheDir, "wp_ready.jpg")
+        var outSize = ""
         val ok = try {
             val (sw, sh) = screenPx()
             val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -376,6 +414,7 @@ class PaletteService : AccessibilityService() {
             val bmp = if (scaled.isMutable) scaled else scaled.copy(android.graphics.Bitmap.Config.ARGB_8888, true).also { scaled.recycle() }
             if (dim) android.graphics.Canvas(bmp).drawColor(Color.argb(77, 0, 0, 0)) // about 30 % darker
             out.outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 95, it) }
+            outSize = "${bmp.width}×${bmp.height}"
             bmp.recycle()
             true
         } catch (e: Throwable) {
@@ -387,6 +426,12 @@ class PaletteService : AccessibilityService() {
             WallpaperManager.getInstance(this).setStream(input, null, true, flags)
         }
         prefs().edit().putBoolean("dimmed_$runState", ok && dim).apply()
+        val which = when (flags) {
+            WallpaperManager.FLAG_SYSTEM -> getString(R.string.log_home)
+            WallpaperManager.FLAG_LOCK -> getString(R.string.log_lock)
+            else -> getString(R.string.log_home_lock)
+        }
+        logRun(getString(if (ok && dim) R.string.log_wp_dim else R.string.log_wp, which, outSize.ifEmpty { getString(R.string.log_original) }), true)
     }
 
     /**
@@ -890,7 +935,7 @@ class PaletteService : AccessibilityService() {
             val time = SimpleDateFormat("dd.MM. HH:mm", Locale.getDefault()).format(Calendar.getInstance().time)
             val line = "$time|${getString(if (runState == "inner") R.string.log_inner else R.string.log_cover)}|${if (ok) 1 else 0}|${message.replace("|", "/").replace("\n", " ")}"
             val old = (p.getString("log", "") ?: "").split("\n").filter { it.isNotBlank() }
-            p.edit().putString("log", (listOf(line) + old).take(10).joinToString("\n")).apply()
+            p.edit().putString("log", (listOf(line) + old).take(20).joinToString("\n")).apply()
         } catch (e: Exception) {
             Log.e(TAG, "log failed", e)
         }
@@ -1149,10 +1194,9 @@ class PaletteService : AccessibilityService() {
                 if (best.idx in sw.indices && click(sw[best.idx])) {
                     val n = if (innerBoth && best.page == 0 && best.basic) best.idx - 3 else best.idx + 1
                     val p = if (best.page > 0) " (page ${best.page + 1})" else ""
-                    logRun(
-                        getString(if (best.basic) R.string.am_picked_basic else R.string.am_picked, n, ColorUtil.hex(best.top), ColorUtil.hex(target)) + p,
-                        true
-                    )
+                    val msg = getString(if (best.basic) R.string.am_picked_basic else R.string.am_picked, n, ColorUtil.hex(best.top), ColorUtil.hex(target)) + p
+                    logRun(msg, true)
+                    prefs().edit().putString("last_pick", msg).apply()
                 } else logRun(getString(R.string.am_skipped, "tap failed"), false)
                 matchDoneNow()
             }
@@ -1244,7 +1288,9 @@ class PaletteService : AccessibilityService() {
             val wall = bestOf(bmp, ox, oy, wallList, target)
             if (wall.idx < 0) { skip("no swatches found"); return@windowShot }
             if (!click(wallList[wall.idx])) { skip("tap failed"); return@windowShot }
-            logRun(getString(R.string.am_picked, wall.idx + 1, ColorUtil.hex(wall.top), ColorUtil.hex(target)), true)
+            val msg = getString(R.string.am_picked, wall.idx + 1, ColorUtil.hex(wall.top), ColorUtil.hex(target))
+            logRun(msg, true)
+            prefs().edit().putString("last_pick", msg).apply()
             matchDoneNow()
         }
     }

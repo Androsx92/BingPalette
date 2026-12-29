@@ -155,12 +155,12 @@
     <string name="sub_appearance">App icon, cover screen, notifications</string>
     <string name="sub_advanced">Speed, language, diagnostic</string>
     <string name="sub_backup">Export and import your settings</string>
-    <string name="sub_log">The last 10 runs</string>
+    <string name="sub_log">The last 20 entries</string>
     <string name="back">Back</string>
     <string name="privacy_title">Privacy policy</string>
     <string name="sub_privacy">What data the app uses and why</string>
     <string name="about_title">About this app</string>
-    <string name="sub_about">Version, how it works, source code</string>
+    <string name="sub_about">Version, privacy, how it works</string>
     <string name="privacy_text">Bing Palette collects no personal data and has no ads, accounts or tracking.\n\n• Internet: only to download the Bing image of the day and its description from bing.com.\n\n• Accessibility service: used only while Settings > Wallpaper and style > Colour palette is open, to tap the palette switch, a swatch and Apply. It reads nothing on other screens.\n\n• Screenshots: taken only of the Colour palette page, to read the swatch colours for auto-match. They are processed on your phone and never saved, except when you run the diagnostic yourself (saved to Download/BingPalette).\n\n• Notifications: show the result of a run, nothing is sent anywhere.\n\n• Settings and the run log stay on your phone. A backup file is only written where you choose to save it.\n\n• Downloaded images are saved to Pictures/BingPalette only when you tap Download.</string>
     <string name="cover_step">Step %1$d of %2$d</string>
     <string name="upd_title">Update available</string>
@@ -208,4 +208,16 @@
     <string name="use_image_toast">Setting this image as wallpaper…</string>
     <string name="paused_toast">Automatic run paused for today</string>
     <string name="resumed_toast">Automatic run resumed</string>
+    <string name="log_home">home</string>
+    <string name="log_lock">lock</string>
+    <string name="log_home_lock">home &amp; lock</string>
+    <string name="log_wp">Wallpaper set (%1$s, %2$s)</string>
+    <string name="log_wp_dim">Wallpaper set, dimmed (%1$s, %2$s)</string>
+    <string name="log_original">original size</string>
+    <string name="col_main_info">Main colour of today\'s photo. Auto-match looks for the swatch closest to it.</string>
+    <string name="col_other_info">Another colour from today\'s photo.</string>
+    <string name="col_last_pick">Last run: %1$s</string>
+    <string name="col_copy">Copy</string>
+    <string name="col_copied">Copied %1$s</string>
+    <string name="col_open">Colour palette</string>
 </resources>

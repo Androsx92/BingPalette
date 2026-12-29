@@ -9,11 +9,13 @@ import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.widget.ImageView
 
-/** ImageView with pinch-to-zoom, drag while zoomed, and double-tap to zoom in / out. */
+/** ImageView with pinch-to-zoom, drag while zoomed, double-tap to zoom in / out, and swipe to change picture. */
 class ZoomImageView(context: Context) : ImageView(context) {
 
     var onTap: (() -> Unit)? = null
     var onZoomChanged: ((Boolean) -> Unit)? = null
+    /** Horizontal swipe while not zoomed in: +1 = next (swipe left), -1 = previous (swipe right). */
+    var onSwipe: ((Int) -> Unit)? = null
     private var lastZoomed = false
 
     private fun notifyZoom() {
@@ -102,6 +104,16 @@ class ZoomImageView(context: Context) : ImageView(context) {
                 fix()
             }
             return true
+        }
+
+        override fun onFling(e1: MotionEvent?, e2: MotionEvent, vx: Float, vy: Float): Boolean {
+            if (!zoomed() && !scaleDetector.isInProgress && e2.pointerCount == 1 &&
+                Math.abs(vx) > 800 && Math.abs(vx) > Math.abs(vy) * 1.5f
+            ) {
+                onSwipe?.invoke(if (vx < 0) 1 else -1)
+                return true
+            }
+            return false
         }
 
         override fun onDoubleTap(e: MotionEvent): Boolean {

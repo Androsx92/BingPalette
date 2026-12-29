@@ -154,12 +154,12 @@
     <string name="sub_appearance">Icona dell\'app, copertura schermo, notifiche</string>
     <string name="sub_advanced">Velocità, lingua, diagnosi</string>
     <string name="sub_backup">Esporta e importa le impostazioni</string>
-    <string name="sub_log">Le ultime 10 esecuzioni</string>
+    <string name="sub_log">Le ultime 20 voci</string>
     <string name="back">Indietro</string>
     <string name="privacy_title">Privacy</string>
     <string name="sub_privacy">Quali dati usa l\'app e perché</string>
     <string name="about_title">Informazioni sull\'app</string>
-    <string name="sub_about">Versione, funzionamento, codice sorgente</string>
+    <string name="sub_about">Versione, privacy, funzionamento</string>
     <string name="privacy_text">Bing Palette non raccoglie dati personali e non ha pubblicità, account o tracciamento.\n\n• Internet: solo per scaricare l\'immagine del giorno di Bing e la sua descrizione da bing.com.\n\n• Servizio di accessibilità: usato solo mentre è aperto Impostazioni > Sfondo e stile > Tavolozza colori, per toccare l\'interruttore della tavolozza, un colore e Applica. Non legge nulla nelle altre schermate.\n\n• Screenshot: solo della pagina Tavolozza colori, per leggere i colori per la scelta automatica. Vengono elaborati sul telefono e mai salvati, tranne quando avvii tu la diagnosi (salvata in Download/BingPalette).\n\n• Notifiche: mostrano il risultato di un\'esecuzione, nulla viene inviato.\n\n• Impostazioni e registro restano sul telefono. Un file di backup viene scritto solo dove scegli di salvarlo.\n\n• Le immagini scaricate vengono salvate in Pictures/BingPalette solo quando tocchi Scarica.</string>
     <string name="cover_step">Passo %1$d di %2$d</string>
     <string name="upd_title">Aggiornamento disponibile</string>
@@ -207,4 +207,16 @@
     <string name="use_image_toast">Imposto questa immagine come sfondo…</string>
     <string name="paused_toast">Esecuzione automatica in pausa per oggi</string>
     <string name="resumed_toast">Esecuzione automatica riattivata</string>
+    <string name="log_home">home</string>
+    <string name="log_lock">blocco</string>
+    <string name="log_home_lock">home e blocco</string>
+    <string name="log_wp">Sfondo impostato (%1$s, %2$s)</string>
+    <string name="log_wp_dim">Sfondo impostato, scurito (%1$s, %2$s)</string>
+    <string name="log_original">dimensione originale</string>
+    <string name="col_main_info">Colore principale della foto di oggi. La scelta automatica cerca il colore più vicino.</string>
+    <string name="col_other_info">Un altro colore della foto di oggi.</string>
+    <string name="col_last_pick">Ultima esecuzione: %1$s</string>
+    <string name="col_copy">Copia</string>
+    <string name="col_copied">%1$s copiato</string>
+    <string name="col_open">Tavolozza dei colori</string>
 </resources>
