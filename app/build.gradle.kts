@@ -13,8 +13,8 @@ android {
         applicationId = "app.bingpalette"
         minSdk = 29
         targetSdk = 34
-        versionCode = 40
-        versionName = "3.1.3"
+        versionCode = 41
+        versionName = "3.1.4"
         buildConfigField("String", "BUILD_DATE", "\"${LocalDate.now()}\"")
     }
 
