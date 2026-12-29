@@ -63,8 +63,8 @@ class PaletteService : AccessibilityService() {
         /** Called on the main thread when a run starts (true) or ends (false); used by the progress line on Home. */
         var runListener: ((Boolean) -> Unit)? = null
 
-        /** Wait this long after folding / unfolding before touching the wallpaper. */
-        private const val SETTLE_MS = 5000L
+        /** Short pause after folding / unfolding before touching the wallpaper (as before 3.1). */
+        private const val SETTLE_MS = 2500L
 
         // Labels as they appear in Samsung One UI, one set per phone language.
         // "marker" = a text that only exists on the Colour palette page.
@@ -241,7 +241,7 @@ class PaletteService : AccessibilityService() {
         if (!file.exists()) return
         runState = screenState()
         Thread {
-            try { setStatic(file) } catch (e: Exception) { Log.e(TAG, "dim failed", e) }
+            try { setTargets(file) } catch (e: Exception) { Log.e(TAG, "dim failed", e) }
         }.start()
     }
 
@@ -360,12 +360,25 @@ class PaletteService : AccessibilityService() {
             if (target != 1) setStatic(file, WallpaperManager.FLAG_LOCK)
             return
         }
-        val flags = when (target) {
-            1 -> WallpaperManager.FLAG_SYSTEM
-            2 -> WallpaperManager.FLAG_LOCK
-            else -> WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK
+        setTargets(file)
+    }
+
+    /**
+     * Home and lock screen as two separate steps, each with a picture made for the screen in use.
+     * If the phone is folded / unfolded in between, the lock screen is left for that screen's own run
+     * (One UI showed the inner screen's lock picture cut off on the cover screen).
+     */
+    private fun setTargets(file: File) {
+        when (prefs().getInt("target", 0)) {
+            1 -> setStatic(file, WallpaperManager.FLAG_SYSTEM)
+            2 -> setStatic(file, WallpaperManager.FLAG_LOCK)
+            else -> {
+                val state = runState
+                setStatic(file, WallpaperManager.FLAG_SYSTEM)
+                if (screenState() == state) setStatic(file, WallpaperManager.FLAG_LOCK)
+                else logRun(getString(R.string.log_lock_skipped), false)
+            }
         }
-        setStatic(file, flags)
     }
 
     private fun targetFlags() = when (prefs().getInt("target", 0)) {

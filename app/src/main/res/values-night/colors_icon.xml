@@ -1,5 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- App icon "Auto": tonal colours (Android 12+: from the phone's colour palette) -->
 <resources>
-    <color name="you_bg">#FF1B3550</color>
-    <color name="you_fg">#FFD4E3FF</color>
+    <color name="you_bg">#FF2A251A</color>
+    <color name="you_fan1">#FF4A3F27</color>
+    <color name="you_fan2">#FF5A4D2F</color>
+    <color name="you_fan3">#FF6B5C38</color>
+    <color name="you_fan4">#FF7E6C42</color>
+    <color name="you_fan5">#FF93804E</color>
+    <color name="you_wave">#FFE3D3A8</color>
 </resources>

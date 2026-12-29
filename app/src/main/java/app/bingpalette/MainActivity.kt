@@ -1197,12 +1197,17 @@ class MainActivity : AppCompatActivity() {
             if (prefs.getBoolean("automatch", true)) 1 else 0
         )
 
-        // App icon: 0 Auto, 1 Light, 2 Dark, 3 Classic, 4 Material You = enable one launcher alias
+        // App icon: 0 Auto, 1 Light, 2 Dark, 3 Classic = enable one launcher alias (4 = old "Material You", same icon as Auto)
         if (!prefs.contains("icon_mode")) {
             val m = if (prefs.getBoolean("icon_dark", false)) 2 else 0
             prefs.edit().putInt("icon_mode", m).apply()
         }
-        val iconIds = listOf(R.id.chipIconAuto, R.id.chipIconLight, R.id.chipIconDark, R.id.chipIconClassic, R.id.chipIconYou)
+        val iconIds = listOf(R.id.chipIconAuto, R.id.chipIconLight, R.id.chipIconDark, R.id.chipIconClassic)
+        // 3.1.2's "Material You" icon (4) is now the Auto icon: move those users to Auto
+        if (prefs.getInt("icon_mode", 0) == 4) {
+            prefs.edit().putInt("icon_mode", 0).apply()
+            setLauncherIcon(0)
+        }
         val iconGroup = findViewById<ChipGroup>(R.id.iconGroup)
         iconGroup.check(iconIds[prefs.getInt("icon_mode", 0).coerceIn(0, iconIds.size - 1)])
         iconGroup.setOnCheckedStateChangeListener { _, ids ->
@@ -1257,7 +1262,7 @@ class MainActivity : AppCompatActivity() {
 
     private val iconAliases = listOf("LauncherLight", "LauncherLightFixed", "LauncherDark", "LauncherClassic", "LauncherYou")
 
-    /** mode: 0 Auto, 1 Light, 2 Dark, 3 Classic, 4 Material You. ".LauncherLight" is the Auto one (kept for older installs). */
+    /** mode: 0 Auto, 1 Light, 2 Dark, 3 Classic (4 = old "Material You" alias, kept so it can be switched off). ".LauncherLight" is the Auto one (kept for older installs). */
     private fun setLauncherIcon(mode: Int) {
         val pm = packageManager
         val on = android.content.ComponentName(packageName, "app.bingpalette." + iconAliases[mode])

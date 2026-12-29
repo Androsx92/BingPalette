@@ -222,5 +222,5 @@
     <string name="upd_downloading">Wird heruntergeladen … %1$d%%</string>
     <string name="upd_dl_failed">Download fehlgeschlagen. Prüfe die Verbindung und versuche es erneut.</string>
     <string name="upd_allow">Erlaube Bing Palette, Apps zu installieren, und kehre dann zur App zurück.</string>
-    <string name="icon_you">Material You</string>
+    <string name="log_lock_skipped">Sperrbildschirm später: das Handy wurde auf- oder zugeklappt</string>
 </resources>

@@ -71,8 +71,8 @@
             android:name=".LauncherYou"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher_you"
-            android:roundIcon="@mipmap/ic_launcher_you"
+            android:icon="@mipmap/ic_launcher_auto"
+            android:roundIcon="@mipmap/ic_launcher_auto"
             android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

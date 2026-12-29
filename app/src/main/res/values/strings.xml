@@ -223,5 +223,5 @@
     <string name="upd_downloading">Downloading… %1$d%%</string>
     <string name="upd_dl_failed">Download failed. Check your connection and try again.</string>
     <string name="upd_allow">Allow Bing Palette to install apps, then come back to the app.</string>
-    <string name="icon_you">Material You</string>
+    <string name="log_lock_skipped">Lock screen left for later: the phone was folded or unfolded</string>
 </resources>

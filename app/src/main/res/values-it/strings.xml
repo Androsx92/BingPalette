@@ -222,5 +222,5 @@
     <string name="upd_downloading">Download in corso… %1$d%%</string>
     <string name="upd_dl_failed">Download non riuscito. Controlla la connessione e riprova.</string>
     <string name="upd_allow">Consenti a Bing Palette di installare app, poi torna all\'app.</string>
-    <string name="icon_you">Material You</string>
+    <string name="log_lock_skipped">Schermata di blocco rimandata: il telefono è stato aperto o chiuso</string>
 </resources>
