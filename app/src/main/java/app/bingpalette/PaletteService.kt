@@ -411,7 +411,10 @@ class PaletteService : AccessibilityService() {
             BitmapFactory.decodeFile(file.path, o)
             val iw = o.outWidth; val ih = o.outHeight
             if (iw <= 0 || ih <= 0) throw IllegalStateException("bad image")
-            val crop = wallpaperCrop(iw, ih, sw.toFloat() / sh) ?: android.graphics.Rect(0, 0, iw, ih)
+            // the inner screen rotates (portrait / landscape): a square picture as big as its longest side
+            // fits both; the cover screen is always portrait
+            val aspect = if (runState == "inner") 1f else sw.toFloat() / sh
+            val crop = wallpaperCrop(iw, ih, aspect) ?: android.graphics.Rect(0, 0, iw, ih)
             // read only the part we need, at a lower resolution if it's much bigger than the screen
             var sample = 1
             while (crop.height() / (sample * 2) >= sh) sample *= 2
