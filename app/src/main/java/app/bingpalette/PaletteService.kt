@@ -1360,7 +1360,7 @@ class PaletteService : AccessibilityService() {
      * Older Android: hide the cover for a moment and capture the whole screen.
      * The callback gets the bitmap and the window's offset on screen.
      */
-    private fun windowShot(root: AccessibilityNodeInfo, cb: (android.graphics.Bitmap?, Int, Int) -> Unit, tries: Int = 0) {
+    private fun windowShot(root: AccessibilityNodeInfo, tries: Int = 0, cb: (android.graphics.Bitmap?, Int, Int) -> Unit) {
         fun fallback() {
             cover?.visibility = View.INVISIBLE
             main.postDelayed({
@@ -1385,7 +1385,7 @@ class PaletteService : AccessibilityService() {
                 override fun onFailure(code: Int) {
                     // Android allows about one screenshot per second: wait and try again, keep the cover on
                     if (code == android.accessibilityservice.AccessibilityService.ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT && tries < 3) {
-                        main.postDelayed({ windowShot(rootInActiveWindow ?: root, cb, tries + 1) }, 1100)
+                        main.postDelayed({ windowShot(rootInActiveWindow ?: root, tries + 1, cb) }, 1100)
                     } else fallback()
                 }
             })
