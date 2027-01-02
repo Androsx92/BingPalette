@@ -233,15 +233,18 @@ class PaletteService : AccessibilityService() {
     }
 
     /** Set the cached picture again (dimmed or not) after dark mode or the "Dim" option changed. No palette run. */
+    @Volatile private var dimBusy = false
+
     fun reapplyDim() {
-        if (running) return
+        if (running || dimBusy) return
         val p = prefs()
         if (p.getInt("wp_mode", 0) == 1) return
         val file = File(cacheDir, "bing.jpg")
         if (!file.exists()) return
         runState = screenState()
+        dimBusy = true
         Thread {
-            try { setTargets(file) } catch (e: Exception) { Log.e(TAG, "dim failed", e) }
+            try { setTargets(file) } catch (e: Exception) { Log.e(TAG, "dim failed", e) } finally { dimBusy = false }
         }.start()
     }
 
@@ -401,9 +404,14 @@ class PaletteService : AccessibilityService() {
      * (Samsung's lock screen sometimes draws very large pictures at half size). Darker copy when
      * "Dim in dark mode" is on and dark mode is active. Falls back to the original file on any error.
      */
-    private fun setStatic(file: File, flags: Int = targetFlags()) {
+    private fun setStatic(file: File, flags: Int = targetFlags()) = synchronized(wpLock) { setStaticLocked(file, flags) }
+
+    /** Only one wallpaper change at a time (two at once gave One UI a half-written picture -> default wallpaper). */
+    private val wpLock = Any()
+
+    private fun setStaticLocked(file: File, flags: Int) {
         val dim = prefs().getBoolean("night_dim", false) && isNight()
-        val out = File(cacheDir, "wp_ready.jpg")
+        val out = File(cacheDir, "wp_ready_${System.nanoTime()}.jpg")
         var outSize = ""
         val ok = try {
             val (sw, sh) = screenPx()
@@ -432,14 +440,22 @@ class PaletteService : AccessibilityService() {
             out.outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 95, it) }
             outSize = "${bmp.width}×${bmp.height}"
             bmp.recycle()
+            // make sure the finished picture can really be opened before One UI gets it
+            val chk = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(out.path, chk)
+            if (chk.outWidth <= 0 || chk.outHeight <= 0) throw IllegalStateException("prepared picture unreadable")
             true
         } catch (e: Throwable) {
             Log.e(TAG, "prepare failed", e)
             false
         }
         val src = if (ok) out else file
-        FileInputStream(src).use { input ->
-            WallpaperManager.getInstance(this).setStream(input, null, true, flags)
+        try {
+            FileInputStream(src).use { input ->
+                WallpaperManager.getInstance(this).setStream(input, null, true, flags)
+            }
+        } finally {
+            out.delete()
         }
         prefs().edit().putBoolean("dimmed_$runState", ok && dim).apply()
         val which = when (flags) {
@@ -904,6 +920,35 @@ class PaletteService : AccessibilityService() {
             ?.setInterpolator(android.view.animation.DecelerateInterpolator())?.start()
     }
 
+    /** The launcher's package (home screen app), or null if it can't be found. */
+    private val homePackage: String? by lazy {
+        try {
+            packageManager.resolveActivity(
+                Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),
+                android.content.pm.PackageManager.MATCH_DEFAULT_ONLY
+            )?.activityInfo?.packageName
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /** Fades the cover out only once the home screen is really showing (checked often, at most 3 s). */
+    private fun hideCoverWhenHome() {
+        val c = cover ?: return
+        val start = SystemClock.uptimeMillis()
+        val check = object : Runnable {
+            override fun run() {
+                if (cover !== c) return // already removed, or a new run has its own cover
+                val pkg = rootInActiveWindow?.packageName?.toString()
+                val home = homePackage
+                val atHome = pkg != null && (if (home != null) pkg == home else !pkg.contains("settings", true))
+                if (atHome || SystemClock.uptimeMillis() - start > 3000) hideCover(200)
+                else main.postDelayed(this, 150)
+            }
+        }
+        main.postDelayed(check, 300)
+    }
+
     /** Removes the cover; with a delay it first lets the home screen appear, then fades out. */
     private fun hideCover(delayMs: Long = 0) {
         val c = cover ?: return
@@ -929,8 +974,7 @@ class PaletteService : AccessibilityService() {
             paletteRetried = true
             logRun(getString(R.string.retrying_suffix, message), false)
             main.removeCallbacks(tick)
-            performGlobalAction(GLOBAL_ACTION_HOME)
-            hideCover(700)
+            performGlobalAction(GLOBAL_ACTION_HOME) // the cover stays on during the retry
             toast(getString(R.string.palette_retry_toast))
             main.postDelayed({ beginPalette() }, 2000)
             return
@@ -939,7 +983,7 @@ class PaletteService : AccessibilityService() {
         navigateOnly = false
         main.removeCallbacks(tick)
         performGlobalAction(GLOBAL_ACTION_HOME)
-        hideCover(700) // the home screen appears first, then the cover fades out
+        hideCoverWhenHome() // the home screen appears first, then the cover fades out
         val ok = msgRes == R.string.ok_palette
         if (msgRes == R.string.cancelled) toast(message) else report(message, ok)
     }
@@ -1316,7 +1360,7 @@ class PaletteService : AccessibilityService() {
      * Older Android: hide the cover for a moment and capture the whole screen.
      * The callback gets the bitmap and the window's offset on screen.
      */
-    private fun windowShot(root: AccessibilityNodeInfo, cb: (android.graphics.Bitmap?, Int, Int) -> Unit) {
+    private fun windowShot(root: AccessibilityNodeInfo, cb: (android.graphics.Bitmap?, Int, Int) -> Unit, tries: Int = 0) {
         fun fallback() {
             cover?.visibility = View.INVISIBLE
             main.postDelayed({
@@ -1338,7 +1382,12 @@ class PaletteService : AccessibilityService() {
                     hb.close()
                     if (b == null) fallback() else cb(b, wr.left, wr.top)
                 }
-                override fun onFailure(code: Int) { fallback() }
+                override fun onFailure(code: Int) {
+                    // Android allows about one screenshot per second: wait and try again, keep the cover on
+                    if (code == android.accessibilityservice.AccessibilityService.ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT && tries < 3) {
+                        main.postDelayed({ windowShot(rootInActiveWindow ?: root, cb, tries + 1) }, 1100)
+                    } else fallback()
+                }
             })
         } catch (e: Exception) {
             fallback()
